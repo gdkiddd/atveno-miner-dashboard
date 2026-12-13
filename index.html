@@ -240,13 +240,23 @@
     font-size: 14px;
     min-height: 1.2em;
   }
-  .blocks { list-style: none; margin: 8px 0 0; padding: 0; }
+  .blocks {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0 8px 0 0;
+    max-height: 230px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(232, 184, 74, 0.55) transparent;
+  }
+  .blocks::-webkit-scrollbar { width: 8px; }
+  .blocks::-webkit-scrollbar-thumb { background: rgba(232, 184, 74, 0.55); border-radius: 8px; }
   .blocks li {
     display: grid;
     grid-template-columns: 7.5rem 1fr auto auto;
     gap: 8px 16px;
-    align-items: baseline;
-    padding: 9px 0;
+    align-items: center;
+    height: 46px;
     border-bottom: 1px solid rgba(246, 241, 231, 0.08);
   }
   .blocks a {
@@ -268,7 +278,24 @@
     z-index: 30;
     overflow: hidden;
   }
-  .shock, .flare, .stamp { position: absolute; }
+  .shock, .flare, .stamp, .token { position: absolute; }
+  .token {
+    left: 46%;
+    top: 24%;
+    width: 72px;
+    height: 66px;
+    opacity: 0;
+    animation: token-out 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .token svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 0 12px rgba(187, 247, 2, 0.7)); }
+  @keyframes token-out {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.15) rotate(0deg); }
+    14% { opacity: 1; }
+    100% {
+      opacity: 0;
+      transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(var(--scale, 1)) rotate(var(--rot));
+    }
+  }
   .shock {
     left: 62%;
     top: 30%;
@@ -351,8 +378,24 @@
   }
   .meter.gpu { grid-column: 1 / -1; }
   .meter.gpu .track i { background: var(--filament); }
+  .log-panel { margin-top: 22px; }
+  .log-panel summary {
+    cursor: pointer;
+    list-style: none;
+    color: var(--mute);
+    font-size: 15px;
+    font-weight: 560;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .log-panel summary::-webkit-details-marker { display: none; }
+  .log-panel summary::before { content: "▸"; color: var(--filament); }
+  .log-panel[open] summary::before { content: "▾"; }
+  .log-panel summary:focus-visible { outline: 2px solid var(--filament); outline-offset: 2px; }
   pre.log {
-    margin: 10px 0 0;
+    margin: 0 0 8px;
     min-height: 168px;
     padding: 14px 16px;
     background: rgba(20, 30, 40, 0.55);
@@ -385,7 +428,7 @@
   @media (prefers-reduced-motion: reduce) {
     .dot.on { box-shadow: none; }
     .track i, .actions button { transition: none; }
-    .blocks li.fresh, .shock, .flare, .stamp { animation: none; }
+    .blocks li.fresh, .shock, .flare, .stamp, .token { animation: none; }
   }
 </style>
 </head>
@@ -437,10 +480,12 @@
     </section>
     <h2 id="labMeters">这台 Mac 和虚拟机</h2>
     <section class="meters" id="meters"></section>
-    <h2 id="labLog">矿工最近输出</h2>
-    <pre class="log" id="log"></pre>
     <h2 id="labBlocks">矿池爆块</h2>
     <ol class="blocks" id="blockList"></ol>
+    <details class="log-panel" id="logPanel">
+      <summary id="labLog">矿工最近输出</summary>
+      <pre class="log" id="log"></pre>
+    </details>
   </main>
 </div>
 <div id="burst" aria-hidden="true"></div>
@@ -682,20 +727,39 @@ function statusText(status) {
   return row ? row[lang] : (status || "");
 }
 
+const TOKEN_SVG = '<svg viewBox="0 0 174 160" aria-hidden="true"><path fill="#BBF702" d="M126.667 3.33333V40H120V10.8C108.2 4 94.6 0 80 0C35.8 0 0 35.8 0 80C0 124.2 35.8 160 80 160C94.6 160 108.2 156 120 149.2V120H126.667V156.667H173.333V3.33333H126.667ZM80 106.667C65.2667 106.667 53.3333 94.7333 53.3333 80C53.3333 65.2667 65.2667 53.3333 80 53.3333C94.7333 53.3333 106.667 65.2667 106.667 80C106.667 94.7333 94.7333 106.667 80 106.667Z"/></svg>';
+
 function burst(block) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const layer = $("burst");
-  const flare = document.createElement("i");
-  flare.className = "flare";
-  const ring = document.createElement("i");
-  ring.className = "shock";
-  const ring2 = document.createElement("i");
-  ring2.className = "shock late";
+  const shots = [
+    { dx: -20, dy: -70, rot: -8, scale: 1.7, delay: 0 },
+    { dx: -220, dy: -90, rot: -28, delay: 40 },
+    { dx: 230, dy: -80, rot: 22, delay: 60 },
+    { dx: -280, dy: 50, rot: -14, delay: 80 },
+    { dx: 270, dy: 80, rot: 26, delay: 50 },
+    { dx: 30, dy: 140, rot: 10, delay: 100 },
+    { dx: -90, dy: 120, rot: -18, delay: 30 },
+  ];
+  const nodes = [];
+  shots.forEach((shot) => {
+    const token = document.createElement("span");
+    token.className = "token";
+    token.style.setProperty("--dx", shot.dx + "px");
+    token.style.setProperty("--dy", shot.dy + "px");
+    token.style.setProperty("--rot", shot.rot + "deg");
+    token.style.setProperty("--scale", String(shot.scale || 1));
+    token.style.animationDelay = shot.delay + "ms";
+    token.innerHTML = TOKEN_SVG;
+    layer.append(token);
+    nodes.push(token);
+  });
   const stamp = document.createElement("b");
   stamp.className = "stamp";
   stamp.textContent = "#" + block.height;
-  layer.append(flare, ring, ring2, stamp);
-  setTimeout(() => { flare.remove(); ring.remove(); ring2.remove(); stamp.remove(); }, 1300);
+  layer.append(stamp);
+  nodes.push(stamp);
+  setTimeout(() => nodes.forEach((node) => node.remove()), 1500);
 }
 
 function renderBlocks(s) {
@@ -716,6 +780,7 @@ function renderBlocks(s) {
     burst(fresh.reduce((best, block) => (block.height > best.height ? block : best)));
   }
   const freshSet = new Set(fresh.map((block) => block.height));
+  const keep = box.scrollTop;
   if (!list.length) {
     box.innerHTML = '<li class="empty">' + esc(t("noBlocks")) + "</li>";
     return;
@@ -729,6 +794,7 @@ function renderBlocks(s) {
       '<span class="st">' + esc(statusText(block.status)) + (confirms ? " · " + esc(confirms) : "") + "</span>" +
       '<span class="when">' + esc(clock(block.found_at)) + "</span></li>";
   }).join("");
+  box.scrollTop = keep;
 }
 
 function render(s) {
@@ -815,6 +881,10 @@ $("start").onclick = () => act("start");
 $("stop").onclick = () => act("stop");
 $("langZh").onclick = () => setLang("zh");
 $("langEn").onclick = () => setLang("en");
+if (localStorage.getItem("atveno-log-open") === "1") $("logPanel").open = true;
+$("logPanel").addEventListener("toggle", () => {
+  localStorage.setItem("atveno-log-open", $("logPanel").open ? "1" : "0");
+});
 applyChrome();
 
 const source = new EventSource("/api/events");

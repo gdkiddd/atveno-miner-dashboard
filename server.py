@@ -260,7 +260,7 @@ def fetch_blocks():
             data = json.loads(resp.read().decode())
         items = data.get("items") if isinstance(data, dict) else None
         view = []
-        for item in (items or [])[:12]:
+        for item in (items or [])[:30]:
             height = item.get("block_number")
             view.append(
                 {

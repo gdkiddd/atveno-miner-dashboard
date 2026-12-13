@@ -535,6 +535,15 @@ const I18N = {
     blocksDown: "爆块记录暂时读不到。",
     confirmations: "确认",
     meters: "这台 Mac 和虚拟机",
+    metersWin: "这台 Windows 和 WSL",
+    metersHost: "这台电脑",
+    cpuWin: "Windows CPU",
+    ramWin: "Windows 内存",
+    cpuHost: "CPU",
+    ramHost: "内存",
+    wslCpu: "WSL CPU",
+    wslRam: "WSL 内存",
+    wslOff: "WSL 没有在运行",
     log: "矿工最近输出",
     noLog: "还没有日志。",
     unread: "读不到",
@@ -592,6 +601,15 @@ const I18N = {
     blocksDown: "Block history is unavailable.",
     confirmations: "confirmations",
     meters: "This Mac and the virtual machine",
+    metersWin: "This Windows PC and WSL",
+    metersHost: "This computer",
+    cpuWin: "Windows CPU",
+    ramWin: "Windows memory",
+    cpuHost: "CPU",
+    ramHost: "Memory",
+    wslCpu: "WSL CPU",
+    wslRam: "WSL memory",
+    wslOff: "WSL is not running",
     log: "Recent miner output",
     noLog: "No log yet.",
     unread: "unread",
@@ -637,8 +655,20 @@ function t(key) {
   return I18N[lang][key] || key;
 }
 
+function hostCopy(s) {
+  const backend = (s && s.backend) || "lima";
+  if (backend === "wsl") {
+    return { meters: "metersWin", cpu: "cpuWin", ram: "ramWin", vcpu: "wslCpu", vram: "wslRam", guest: true, off: "wslOff" };
+  }
+  if (backend === "native") {
+    return { meters: "metersHost", cpu: "cpuHost", ram: "ramHost", guest: false, off: "stopped" };
+  }
+  return { meters: "meters", cpu: "cpu", ram: "ram", vcpu: "vcpu", vram: "vram", guest: true, off: "vmOff" };
+}
+
 function say(code) {
   if (!code) return "";
+  if (code === "vm_off") return t(hostCopy(last).off);
   if (I18N[lang][code]) return t(code);
   if (code === "stopped") return t("stoppedAct");
   return code;
@@ -801,8 +831,10 @@ function render(s) {
   last = s;
   linkDown = false;
   const on = !!s.miner_running;
+  const copy = hostCopy(s);
   $("dot").className = on ? "dot on" : "dot";
-  $("runline").textContent = on ? t("running") : (s.vm_running ? t("stopped") : t("vmOff"));
+  $("runline").textContent = on ? t("running") : (s.vm_running ? t("stopped") : t(copy.off));
+  $("labMeters").textContent = t(copy.meters);
   const rate = fmtHps(s.hashrate_hps);
   $("rate").textContent = rate.num;
   $("unit").textContent = rate.unit;
@@ -828,13 +860,16 @@ function render(s) {
   const guest = s.guest || {};
   const ram = host.mem_used_gb != null ? host.mem_used_gb + " / " + host.mem_total_gb + " GB" : "";
   const vram = guest.mem_used_gb != null ? guest.mem_used_gb + " / " + guest.mem_total_gb + " GB" : "";
-  $("meters").innerHTML = [
-    bar(t("cpu"), host.cpu_percent),
-    bar(t("vcpu"), guest.cpu_percent),
-    bar(t("ram"), host.mem_percent, ram),
-    bar(t("vram"), guest.mem_percent, vram),
-    bar(t("gpu"), gpu.device_percent, gpu.name || "", "gpu"),
-  ].join("");
+  const meters = [
+    bar(t(copy.cpu), host.cpu_percent),
+    bar(t(copy.ram), host.mem_percent, ram),
+  ];
+  if (copy.guest) {
+    meters.splice(1, 0, bar(t(copy.vcpu), guest.cpu_percent));
+    meters.splice(3, 0, bar(t(copy.vram), guest.mem_percent, vram));
+  }
+  meters.push(bar(t("gpu"), gpu.device_percent, gpu.name || "", "gpu"));
+  $("meters").innerHTML = meters.join("");
   $("log").textContent = (s.log_lines && s.log_lines.length) ? s.log_lines.join("\n") : t("noLog");
   const wallet = s.wallet || "";
   const short = wallet ? wallet.slice(0, 6) + "…" + wallet.slice(-4) : "";

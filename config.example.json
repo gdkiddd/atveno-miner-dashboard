@@ -1,6 +1,9 @@
 {
+  "backend": "lima",
   "lima_home": "/path/to/lima",
   "instance": "atveno",
+  "wsl_distro": "Ubuntu",
+  "miner_bin": "/opt/atveno/atveno-miner",
   "pool_url": "stratum+tcp://atv.k7pool.com:3333",
   "login": "0xYOUR_WALLET.worker-name",
   "wallet": "0xYOUR_WALLET",

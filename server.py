@@ -5,7 +5,9 @@ import json
 import os
 import queue
 import re
+import shlex
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -14,8 +16,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "config.json").read_text())
-LIMA_HOME = CONFIG["lima_home"]
-INSTANCE = CONFIG["instance"]
+
+
+def choose_backend():
+    raw = str(CONFIG.get("backend") or "").strip().lower()
+    if raw in {"lima", "wsl", "native"}:
+        return raw
+    if sys.platform == "darwin":
+        return "lima"
+    if sys.platform == "win32":
+        return "wsl"
+    return "native"
+
+
+BACKEND = choose_backend()
+LIMA_HOME = CONFIG.get("lima_home") or ""
+INSTANCE = CONFIG.get("instance") or "atveno"
+MINER_BIN = CONFIG.get("miner_bin") or "/opt/atveno/atveno-miner"
+WSL_DISTRO = CONFIG.get("wsl_distro") or "Ubuntu"
 LISTEN_HOST, LISTEN_PORT = CONFIG["listen"].split(":")
 LISTEN_PORT = int(LISTEN_PORT)
 
@@ -104,7 +122,7 @@ HISTORY = []
 POOL_CACHE = {"at": 0, "data": None, "error": None}
 BLOCK_CACHE = {"at": 0, "data": None, "error": None}
 EXPLORER = "https://scan.atveno.ai"
-GPU_CACHE = {"at": 0, "device": None, "renderer": None, "name": "Apple M2 Pro"}
+GPU_CACHE = {"at": 0, "device": None, "renderer": None, "name": "GPU"}
 
 
 def lima(args, timeout=25):
@@ -119,7 +137,30 @@ def lima(args, timeout=25):
     )
 
 
+def shell_script(script, timeout=20):
+    if BACKEND == "lima":
+        return lima(["shell", INSTANCE, "--", "bash", "-lc", script], timeout=timeout)
+    if BACKEND == "wsl":
+        return subprocess.run(
+            ["wsl.exe", "-d", WSL_DISTRO, "--", "bash", "-lc", script],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    raise RuntimeError("native")
+
+
 def vm_status():
+    if BACKEND == "native":
+        return "Running"
+    if BACKEND == "wsl":
+        try:
+            result = shell_script("echo OK", timeout=12)
+        except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
+            return f"error:{exc}"
+        if result.returncode == 0 and "OK" in (result.stdout or ""):
+            return "Running"
+        return "Stopped"
     try:
         result = lima(["list", INSTANCE, "--format", "{{.Status}}"], timeout=8)
     except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
@@ -200,36 +241,47 @@ def host_stats():
 
 def gpu_stats():
     now = time.time()
-    if now - GPU_CACHE["at"] < 2 and GPU_CACHE["device"] is not None:
+    if now - GPU_CACHE["at"] < 2:
         return {
             "name": GPU_CACHE["name"],
             "device_percent": GPU_CACHE["device"],
             "renderer_percent": GPU_CACHE["renderer"],
         }
+    name, device, renderer = "GPU", None, None
     try:
-        result = subprocess.run(
-            ["ioreg", "-r", "-c", "IOAccelerator", "-l"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        text = result.stdout
-        device = re.search(r'"Device Utilization %"=(\d+)', text)
-        renderer = re.search(r'"Renderer Utilization %"=(\d+)', text)
-        GPU_CACHE.update(
-            {
-                "at": now,
-                "device": int(device.group(1)) if device else None,
-                "renderer": int(renderer.group(1)) if renderer else None,
-            }
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        GPU_CACHE["at"] = now
-    return {
-        "name": GPU_CACHE["name"],
-        "device_percent": GPU_CACHE["device"],
-        "renderer_percent": GPU_CACHE["renderer"],
-    }
+        if sys.platform == "darwin":
+            result = subprocess.run(
+                ["ioreg", "-r", "-c", "IOAccelerator", "-l"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            text = result.stdout or ""
+            found = re.search(r'"Device Utilization %"=(\d+)', text)
+            drawn = re.search(r'"Renderer Utilization %"=(\d+)', text)
+            label = re.search(r'"model"\s*=\s*"([^"]+)"', text)
+            device = int(found.group(1)) if found else None
+            renderer = int(drawn.group(1)) if drawn else None
+            if label:
+                name = label.group(1)
+            elif device is not None:
+                name = "Apple GPU"
+        else:
+            result = subprocess.run(
+                ["nvidia-smi", "--query-gpu=name,utilization.gpu", "--format=csv,noheader,nounits"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            line = next((item.strip() for item in (result.stdout or "").splitlines() if item.strip()), "")
+            if "," in line:
+                label, util = line.split(",", 1)
+                name = label.strip() or "NVIDIA"
+                device = int(float(util.strip()))
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        pass
+    GPU_CACHE.update({"at": now, "device": device, "renderer": renderer, "name": name})
+    return {"name": name, "device_percent": device, "renderer_percent": renderer}
 
 
 def fetch_pool():
@@ -284,7 +336,7 @@ def guest_snapshot():
 
     payload = base64.b64encode(GUEST_PY.encode()).decode()
     command = f"python3 -c 'import base64; exec(base64.b64decode(\"{payload}\"))'"
-    result = lima(["shell", INSTANCE, "--", "bash", "-lc", command], timeout=12)
+    result = shell_script(command, timeout=12)
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or "虚拟机查询失败").strip())
     line = next((item[9:] for item in reversed((result.stdout or "").splitlines()) if item.startswith("DASHJSON ")), None)
@@ -321,7 +373,12 @@ def collect_once():
     blocks, blocks_error = fetch_blocks()
     guest = None
     error = None
-    if vm == "Running":
+    if BACKEND == "native":
+        try:
+            guest = native_snapshot()
+        except Exception as exc:
+            error = str(exc)
+    elif vm == "Running":
         try:
             guest = guest_snapshot()
         except Exception as exc:
@@ -386,6 +443,7 @@ def collect_once():
                 "miner_running": running,
                 "vm_running": vm == "Running",
                 "vm_status": vm,
+                "backend": BACKEND,
                 "error": error,
                 "hashrate_hps": None if hashrate is None else round(hashrate),
                 "hashrate_source": source,
@@ -426,41 +484,132 @@ def loop():
         time.sleep(max(0.2, 1.2 - (time.time() - started)))
 
 
-def start_miner():
+def miner_name():
+    return Path(MINER_BIN).name or "atveno-miner"
+
+
+def log_dir():
+    raw = CONFIG.get("log_dir")
+    return Path(raw).expanduser() if raw else Path.home() / "atveno"
+
+
+def native_running():
+    import psutil
+
+    wanted = {miner_name().lower(), miner_name().lower() + ".exe"}
+    target = ""
+    try:
+        target = str(Path(MINER_BIN).resolve()).lower()
+    except OSError:
+        target = ""
+    for proc in psutil.process_iter(["name", "exe"]):
+        name = (proc.info.get("name") or "").lower()
+        exe = (proc.info.get("exe") or "").lower()
+        if (target and exe == target) or name in wanted:
+            return proc
+    return None
+
+
+def native_snapshot():
+    status = metrics = None
+    base = "http://" + CONFIG["status_bind"]
+    try:
+        with urllib.request.urlopen(base + "/status", timeout=0.4) as resp:
+            status = json.loads(resp.read().decode())
+    except Exception:
+        status = None
+    try:
+        with urllib.request.urlopen(base + "/metrics", timeout=0.4) as resp:
+            metrics = resp.read().decode("utf-8", "replace")
+    except Exception:
+        metrics = None
+    path = log_dir() / "miner.log"
+    tail = ""
+    if path.is_file():
+        data = path.read_bytes()
+        tail = data[-16000:].decode("utf-8", "replace")
+    return {"running": native_running() is not None, "log": tail, "status": status, "metrics": metrics}
+
+
+def start_native():
+    if native_running():
+        return "already_running"
+    folder = log_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    log_file = open(folder / "miner.log", "ab")
+    command = [
+        MINER_BIN,
+        "--pool-url", CONFIG["pool_url"],
+        "--pool-login", CONFIG["login"],
+        "--cpu", str(int(CONFIG["threads"])),
+        "--status-bind", CONFIG["status_bind"],
+    ]
+    kwargs = {"stdout": log_file, "stderr": subprocess.STDOUT, "cwd": str(folder), "stdin": subprocess.DEVNULL}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(command, **kwargs)
+    return "started"
+
+
+def stop_native():
+    proc = native_running()
+    if not proc:
+        return "not_running"
+    proc.terminate()
+    return "stopped"
+
+
+def start_guest():
     status = vm_status()
-    if status != "Running":
+    if BACKEND == "lima" and status != "Running":
         lima(["start", INSTANCE], timeout=180)
-    probe = lima(
-        ["shell", INSTANCE, "--", "bash", "-lc", "pgrep -x atveno-miner >/dev/null && echo RUNNING || echo STOPPED"],
-        timeout=15,
-    )
+        status = vm_status()
+    if status != "Running":
+        return "vm_off"
+    name = shlex.quote(miner_name())
+    probe = shell_script(f"pgrep -x {name} >/dev/null && echo RUNNING || echo STOPPED", timeout=15)
     if "RUNNING" in probe.stdout:
         return "already_running"
     command = (
-        "mkdir -p \"$HOME/atveno\" && cd \"$HOME/atveno\" && "
-        "nohup /opt/atveno/atveno-miner "
-        f"--pool-url {CONFIG['pool_url']} "
-        f"--pool-login {CONFIG['login']} "
+        'mkdir -p "$HOME/atveno" && cd "$HOME/atveno" && '
+        f"nohup {shlex.quote(MINER_BIN)} "
+        f"--pool-url {shlex.quote(CONFIG['pool_url'])} "
+        f"--pool-login {shlex.quote(CONFIG['login'])} "
         f"--cpu {int(CONFIG['threads'])} "
-        f"--status-bind {CONFIG['status_bind']} "
+        f"--status-bind {shlex.quote(CONFIG['status_bind'])} "
         "> miner.log 2>&1 & echo STARTED"
     )
-    result = lima(["shell", INSTANCE, "--", "bash", "-lc", command], timeout=20)
+    result = shell_script(command, timeout=20)
     if result.returncode != 0 or "STARTED" not in result.stdout:
         raise RuntimeError((result.stderr or result.stdout or "start_failed").strip())
     return "started"
 
 
-def stop_miner():
+def stop_guest():
     if vm_status() != "Running":
         return "vm_off"
-    result = lima(
-        ["shell", INSTANCE, "--", "bash", "-lc", "if pgrep -x atveno-miner >/dev/null; then pkill -x atveno-miner; echo KILLED; else echo STOPPED; fi"],
+    name = shlex.quote(miner_name())
+    result = shell_script(
+        f"if pgrep -x {name} >/dev/null; then pkill -x {name}; echo KILLED; else echo STOPPED; fi",
         timeout=15,
     )
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or "stop_failed").strip())
     return "stopped" if "KILLED" in result.stdout else "not_running"
+
+
+def start_miner():
+    if BACKEND == "native":
+        return start_native()
+    return start_guest()
+
+
+def stop_miner():
+    if BACKEND == "native":
+        return stop_native()
+    return stop_guest()
 
 
 class Handler(BaseHTTPRequestHandler):

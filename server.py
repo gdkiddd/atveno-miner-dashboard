@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import urllib.request
+from urllib.parse import urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -120,6 +121,8 @@ STATE = {
 }
 HISTORY = []
 POOL_CACHE = {"at": 0, "data": None, "error": None}
+NETWORK_CACHE = {"at": 0, "data": None, "error": None}
+SITE_CACHE = {"at": 0, "data": None}
 BLOCK_CACHE = {"at": 0, "data": None, "raw": None, "error": None}
 LEDGER_PATH = ROOT / "miner-rewards.json"
 LEDGER = None
@@ -291,6 +294,73 @@ def gpu_stats():
         pass
     GPU_CACHE.update({"at": now, "device": device, "renderer": renderer, "name": name})
     return {"name": name, "device_percent": device, "renderer_percent": renderer}
+
+
+def pool_origin():
+    raw = CONFIG.get("blocks_api") or "https://k7pool.com/api/v1/blocks"
+    parts = urlparse(raw)
+    if parts.scheme and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return "https://k7pool.com"
+
+
+def http_json(url):
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "atveno-miner-dashboard", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=8) as resp:
+        return json.loads(resp.read().decode())
+
+
+def fetch_network():
+    now = time.time()
+    if now - NETWORK_CACHE["at"] < 15 and (NETWORK_CACHE["data"] or NETWORK_CACHE["error"]):
+        return NETWORK_CACHE["data"], NETWORK_CACHE["error"]
+    origin = pool_origin()
+    try:
+        overview = http_json(origin + "/api/v1/pool/overview")
+        try:
+            series = http_json(origin + "/api/v1/pool/hashrate-series?range=24h")
+        except Exception:
+            series = {}
+        if now - SITE_CACHE["at"] > 300 or not SITE_CACHE["data"]:
+            try:
+                SITE_CACHE["data"] = http_json(origin + "/api/v1/site/config")
+                SITE_CACHE["at"] = now
+            except Exception:
+                pass
+        values = []
+        for point in series.get("points") or []:
+            try:
+                values.append(int(point.get("hashrate")))
+            except (TypeError, ValueError):
+                continue
+        average = int(sum(values) / len(values)) if values else None
+        site = SITE_CACHE.get("data") or {}
+        fee_bps = site.get("pool_fee_bps")
+        fee_percent = None
+        if isinstance(fee_bps, (int, float)):
+            fee_percent = int(fee_bps / 100) if fee_bps % 100 == 0 else round(fee_bps / 100, 2)
+        last = overview.get("last_block") if isinstance(overview.get("last_block"), dict) else {}
+        view = {
+            "online_miners": overview.get("online_miner_count"),
+            "online_workers": overview.get("online_worker_count"),
+            "hashrate_hps": _num(overview.get("pool_hashrate")),
+            "average_hashrate_24h_hps": average,
+            "status": overview.get("ingress_status"),
+            "height": overview.get("current_block_height"),
+            "last_block_age_seconds": last.get("age_seconds"),
+            "active_nodes": overview.get("active_node_count"),
+            "total_nodes": overview.get("total_node_count"),
+            "fee_percent": fee_percent,
+            "scheme": site.get("payout_scheme"),
+            "updated_at": overview.get("updated_at"),
+        }
+        NETWORK_CACHE.update({"at": now, "data": view, "error": None})
+    except Exception as exc:
+        NETWORK_CACHE.update({"at": now, "data": NETWORK_CACHE["data"], "error": str(exc)})
+    return NETWORK_CACHE["data"], NETWORK_CACHE["error"]
 
 
 def fetch_pool():
@@ -471,6 +541,7 @@ def collect_once():
     host = host_stats()
     gpu = gpu_stats()
     pool, pool_error = fetch_pool()
+    network, network_error = fetch_network()
     blocks, blocks_error = fetch_blocks()
     rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
     guest = None
@@ -555,6 +626,8 @@ def collect_once():
                 "uptime": uptime,
                 "pool": pool_view,
                 "pool_error": pool_error,
+                "network": network,
+                "network_error": network_error,
                 "blocks": blocks or [],
                 "blocks_error": blocks_error,
                 "rewards": rewards,

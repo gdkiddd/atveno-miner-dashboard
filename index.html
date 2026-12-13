@@ -369,6 +369,25 @@
     margin: 30px 0 4px;
     color: var(--mute);
   }
+  .poolstats {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px 18px;
+    margin-top: 4px;
+  }
+  .poolstats p { margin: 0; color: var(--dim); font-size: 14px; }
+  .poolstats strong {
+    display: block;
+    margin-top: 4px;
+    font-family: Literata, "Songti SC", serif;
+    font-size: 28px;
+    font-weight: 520;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .poolstats .ok { color: var(--sea); }
+  .poolstats .bad { color: var(--stop); }
+  .poolmeta { margin: 6px 0 0; color: var(--dim); font-size: 13px; }
   .meters {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -482,7 +501,7 @@
     aside { border-right: 0; border-bottom: 1px solid var(--line); }
     .meta { margin-top: 0; }
     main { padding: 22px 18px 36px; }
-    .figures, .meters { grid-template-columns: 1fr 1fr; }
+    .figures, .meters, .poolstats { grid-template-columns: 1fr 1fr; }
     .figures > div:nth-child(odd) { padding-left: 0; border-left: 0; }
     .figures > div:nth-child(n + 3),
     .figures > button { border-top: 0; }
@@ -551,6 +570,30 @@
         <strong id="session">—</strong>
       </div>
     </section>
+    <h2 id="labPool">矿池</h2>
+    <section class="poolstats">
+      <div>
+        <p id="labMiners">在线矿工</p>
+        <strong id="poolMiners">—</strong>
+      </div>
+      <div>
+        <p id="labWorkers">在线矿机</p>
+        <strong id="poolWorkers">—</strong>
+      </div>
+      <div>
+        <p id="labPoolRate">总算力</p>
+        <strong id="poolRate">—</strong>
+      </div>
+      <div>
+        <p id="labPoolAvg">24 小时平均</p>
+        <strong id="poolAvg">—</strong>
+      </div>
+      <div>
+        <p id="labPoolStatus">当前状态</p>
+        <strong id="poolStatus">—</strong>
+      </div>
+    </section>
+    <p class="poolmeta" id="poolMeta"></p>
     <h2 id="labMeters">这台 Mac 和虚拟机</h2>
     <section class="meters" id="meters"></section>
     <h2 id="labBlocks">矿池爆块</h2>
@@ -613,6 +656,20 @@ const I18N = {
     sourceLog: "来自本机日志",
     sourceStatus: "来自矿工状态",
     poolEst: "矿池估计",
+    poolTitle: "矿池",
+    miners: "在线矿工",
+    workers: "在线矿机",
+    poolRate: "总算力",
+    poolAvg: "24 小时平均",
+    poolStatus: "当前状态",
+    statusOk: "正常",
+    statusDegraded: "降级",
+    statusDown: "中断",
+    height: "高度",
+    lastBlock: "最近爆块",
+    fee: "手续费",
+    nodes: "节点",
+    poolDown: "矿池概况暂时读不到。",
     uptime: "已运行",
     spend: "可支付",
     total: "累计入账",
@@ -685,6 +742,20 @@ const I18N = {
     sourceLog: "From the local log",
     sourceStatus: "From miner status",
     poolEst: "Pool estimate",
+    poolTitle: "Pool",
+    miners: "Online miners",
+    workers: "Online rigs",
+    poolRate: "Total hashrate",
+    poolAvg: "24h average",
+    poolStatus: "Status",
+    statusOk: "Healthy",
+    statusDegraded: "Degraded",
+    statusDown: "Down",
+    height: "Height",
+    lastBlock: "Latest block",
+    fee: "Fee",
+    nodes: "Nodes",
+    poolDown: "Pool overview is unavailable.",
     uptime: "Running",
     spend: "Payable",
     total: "Credited",
@@ -811,6 +882,12 @@ function applyChrome() {
   $("labShares").textContent = t("shares");
   $("labSession").textContent = t("session");
   $("labBlocks").textContent = t("blocksTitle");
+  $("labPool").textContent = t("poolTitle");
+  $("labMiners").textContent = t("miners");
+  $("labWorkers").textContent = t("workers");
+  $("labPoolRate").textContent = t("poolRate");
+  $("labPoolAvg").textContent = t("poolAvg");
+  $("labPoolStatus").textContent = t("poolStatus");
   $("labMeters").textContent = t("meters");
   $("labLog").textContent = t("log");
   $("railLinks").innerHTML = LINKS.map(([key, href, cls]) =>
@@ -978,6 +1055,49 @@ function renderBlocks(s) {
   box.scrollTop = keep;
 }
 
+function ageText(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value < 0) return "";
+  if (value < 60) return Math.round(value) + (lang === "zh" ? " 秒前" : "s ago");
+  if (value < 3600) return Math.floor(value / 60) + (lang === "zh" ? " 分钟前" : "m ago");
+  return Math.floor(value / 3600) + (lang === "zh" ? " 小时前" : "h ago");
+}
+
+function renderPool(s) {
+  const net = s.network;
+  const blank = () => {
+    $("poolMiners").textContent = "—";
+    $("poolWorkers").textContent = "—";
+    $("poolRate").textContent = "—";
+    $("poolAvg").textContent = "—";
+    $("poolStatus").textContent = "—";
+    $("poolStatus").className = "";
+    $("poolMeta").textContent = s.network_error ? t("poolDown") : "";
+  };
+  if (!net) {
+    blank();
+    return;
+  }
+  $("poolMiners").textContent = net.online_miners == null ? "—" : String(net.online_miners);
+  $("poolWorkers").textContent = net.online_workers == null ? "—" : String(net.online_workers);
+  const rate = fmtHps(net.hashrate_hps);
+  $("poolRate").textContent = net.hashrate_hps == null ? "—" : rate.num + " " + rate.unit;
+  const avg = fmtHps(net.average_hashrate_24h_hps);
+  $("poolAvg").textContent = net.average_hashrate_24h_hps == null ? "—" : avg.num + " " + avg.unit;
+  const status = net.status || "";
+  const known = { Healthy: "statusOk", Degraded: "statusDegraded", Down: "statusDown" };
+  $("poolStatus").textContent = known[status] ? t(known[status]) : (status || "—");
+  $("poolStatus").className = status === "Healthy" ? "ok" : (status ? "bad" : "");
+  const bits = [];
+  if (net.height != null) bits.push(t("height") + " #" + net.height);
+  const ago = ageText(net.last_block_age_seconds);
+  if (ago) bits.push(t("lastBlock") + " " + ago);
+  if (net.fee_percent != null) bits.push(t("fee") + " " + net.fee_percent + "%");
+  if (net.scheme) bits.push(net.scheme);
+  if (net.active_nodes != null) bits.push(t("nodes") + " " + net.active_nodes + "/" + (net.total_nodes == null ? net.active_nodes : net.total_nodes));
+  $("poolMeta").textContent = bits.join(" · ");
+}
+
 function render(s) {
   last = s;
   linkDown = false;
@@ -1006,6 +1126,7 @@ function render(s) {
   $("shares24").textContent = pool.valid_share_count_24h == null ? "—" : String(pool.valid_share_count_24h);
   $("session").textContent = s.accepted == null ? "—" : s.accepted + " / " + (s.rejected == null ? 0 : s.rejected);
   $("paynote").textContent = pool.payment_blocked ? t("hold") : (pool.frozen ? t("frozen") : "");
+  renderPool(s);
   renderBlocks(s);
   renderLedger();
   const host = s.host || {};

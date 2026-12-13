@@ -120,7 +120,10 @@ STATE = {
 }
 HISTORY = []
 POOL_CACHE = {"at": 0, "data": None, "error": None}
-BLOCK_CACHE = {"at": 0, "data": None, "error": None}
+BLOCK_CACHE = {"at": 0, "data": None, "raw": None, "error": None}
+LEDGER_PATH = ROOT / "miner-rewards.json"
+LEDGER = None
+LEDGER_WAIT = False
 EXPLORER = "https://scan.atveno.ai"
 GPU_CACHE = {"at": 0, "device": None, "renderer": None, "name": "GPU"}
 
@@ -170,17 +173,23 @@ def vm_status():
     return (result.stdout or "").strip() or "missing"
 
 
-def wei_atv(value):
+def wei_atv(value, places=4):
     try:
         amount = int(value)
     except (TypeError, ValueError):
         return None
+    places = max(1, min(18, int(places)))
     sign = "-" if amount < 0 else ""
     amount = abs(amount)
     whole, frac = divmod(amount, 10**18)
-    digits = f"{frac:018d}"[:4].rstrip("0")
+    digits = f"{frac:018d}"[:places].rstrip("0")
     if frac and not digits:
-        text = f"{whole}.0000+" if whole else "<0.0001"
+        if places == 4 and whole:
+            text = f"{whole}.0000+"
+        elif whole == 0:
+            text = f"<0.{'0' * (places - 1)}1"
+        else:
+            text = f"{whole}.{f'{frac:018d}'[:places]}"
     elif digits:
         text = f"{whole}.{digits}"
     else:
@@ -311,8 +320,9 @@ def fetch_blocks():
         with urllib.request.urlopen(request, timeout=8) as resp:
             data = json.loads(resp.read().decode())
         items = data.get("items") if isinstance(data, dict) else None
+        raw = list(items or [])
         view = []
-        for item in (items or [])[:30]:
+        for item in raw[:30]:
             height = item.get("block_number")
             view.append(
                 {
@@ -325,10 +335,101 @@ def fetch_blocks():
                     "url": f"{EXPLORER}/block/{height}" if height is not None else EXPLORER,
                 }
             )
-        BLOCK_CACHE.update({"at": now, "data": view, "error": None})
+        BLOCK_CACHE.update({"at": now, "data": view, "raw": raw, "error": None})
     except Exception as exc:
         BLOCK_CACHE.update({"at": now, "data": BLOCK_CACHE["data"], "error": str(exc)})
     return BLOCK_CACHE["data"], BLOCK_CACHE["error"]
+
+
+def load_ledger():
+    global LEDGER
+    if LEDGER is not None:
+        return LEDGER
+    try:
+        LEDGER = json.loads(LEDGER_PATH.read_text())
+    except (OSError, json.JSONDecodeError):
+        LEDGER = {"total_wei": None, "seen": [], "rows": []}
+    if not isinstance(LEDGER, dict):
+        LEDGER = {"total_wei": None, "seen": [], "rows": []}
+    LEDGER.setdefault("seen", [])
+    LEDGER.setdefault("rows", [])
+    return LEDGER
+
+
+def save_ledger():
+    tmp = LEDGER_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(LEDGER, ensure_ascii=False))
+    tmp.replace(LEDGER_PATH)
+
+
+def sync_reward_ledger(pool, raw_items):
+    """把累计入账的增量记成这台矿机自己的入账。矿池不公开单块分成。"""
+    global LEDGER_WAIT
+    ledger = load_ledger()
+    if not isinstance(pool, dict) or raw_items is None:
+        return list(ledger["rows"])
+    try:
+        total = int(pool.get("total_wei") or 0)
+    except (TypeError, ValueError):
+        return list(ledger["rows"])
+    credited = []
+    for item in raw_items:
+        if not isinstance(item, dict) or item.get("accounting_state") != "Credited":
+            continue
+        height = item.get("block_number")
+        if isinstance(height, int):
+            credited.append(item)
+    seen = {height for height in ledger["seen"] if isinstance(height, int)}
+    fresh = [item for item in credited if item["block_number"] not in seen]
+    fresh.sort(key=lambda item: item["block_number"])
+    baseline = ledger.get("total_wei")
+    changed = False
+    if baseline is None:
+        ledger["total_wei"] = str(total)
+        ledger["seen"] = sorted(seen | {item["block_number"] for item in credited})
+        changed = True
+    else:
+        try:
+            previous = int(baseline)
+        except (TypeError, ValueError):
+            previous = total
+        delta = total - previous
+        if delta > 0 and fresh:
+            heights = [item["block_number"] for item in fresh]
+            ledger["rows"].insert(0, {
+                "heights": heights,
+                "found_at": fresh[0].get("found_at"),
+                "credited_at": fresh[-1].get("credited_at"),
+                "amount_atv": wei_atv(delta, places=8),
+            })
+            del ledger["rows"][100:]
+            seen.update(heights)
+            ledger["seen"] = sorted(seen)
+            ledger["total_wei"] = str(total)
+            LEDGER_WAIT = False
+            changed = True
+        elif delta > 0 and not LEDGER_WAIT:
+            LEDGER_WAIT = True
+            BLOCK_CACHE["at"] = 0
+        elif delta > 0:
+            ledger["rows"].insert(0, {
+                "heights": [],
+                "found_at": None,
+                "credited_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "amount_atv": wei_atv(delta, places=8),
+            })
+            del ledger["rows"][100:]
+            ledger["total_wei"] = str(total)
+            LEDGER_WAIT = False
+            changed = True
+        elif delta < 0:
+            ledger["total_wei"] = str(total)
+            changed = True
+    if changed:
+        if len(ledger["seen"]) > 500:
+            ledger["seen"] = ledger["seen"][-500:]
+        save_ledger()
+    return list(ledger["rows"])
 
 
 def guest_snapshot():
@@ -371,6 +472,7 @@ def collect_once():
     gpu = gpu_stats()
     pool, pool_error = fetch_pool()
     blocks, blocks_error = fetch_blocks()
+    rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
     guest = None
     error = None
     if BACKEND == "native":
@@ -455,6 +557,7 @@ def collect_once():
                 "pool_error": pool_error,
                 "blocks": blocks or [],
                 "blocks_error": blocks_error,
+                "rewards": rewards,
                 "host": {**host, "gpu": gpu},
                 "guest": guest_view,
                 "log_lines": log_lines,

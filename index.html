@@ -236,7 +236,13 @@
     border-bottom: 0;
     cursor: pointer;
   }
-  button.credit:hover strong { color: var(--filament); }
+  button.credit .num {
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+    text-decoration-thickness: 1.5px;
+  }
+  button.credit:hover strong,
+  button.credit:hover .num { color: var(--filament); }
   button.credit:focus-visible { outline: 2px solid var(--filament); outline-offset: -2px; }
   .figures p { margin: 0; color: var(--dim); font-size: 14px; }
   .figures strong {
@@ -534,7 +540,7 @@
       </div>
       <button type="button" class="credit" id="creditCard">
         <p id="labTotal">累计入账</p>
-        <strong id="total">—</strong>
+        <strong id="total"><span class="num" id="creditNum">—</span><span class="unit" id="creditUnit" hidden> ATV</span></strong>
       </button>
       <div>
         <p id="labShares">24 小时有效份额</p>
@@ -614,8 +620,8 @@ const I18N = {
     colTime: "时间",
     colHeight: "区块高度",
     colAmount: "数量",
-    ledgerEmpty: "还没有爆块记录。",
-    ledgerNote: "矿池打出的块，数量是这一块的奖励。",
+    ledgerEmpty: "还没有新的入账。矿池不公开更早每一块分到这台矿机的数量，从这次打开监控开始记。",
+    ledgerNote: "数量是记到这台矿机的 ATV。同一时间入账的多块会合成一行，数量是合计，不是矿池整块奖励。",
     shares: "24 小时有效份额",
     session: "这次接受 / 拒绝",
     hold: "矿池暂缓支付",
@@ -686,8 +692,8 @@ const I18N = {
     colTime: "Time",
     colHeight: "Height",
     colAmount: "Amount",
-    ledgerEmpty: "No blocks yet.",
-    ledgerNote: "Blocks the pool found. Amount is that block's reward.",
+    ledgerEmpty: "No new credit yet. The pool does not publish earlier per-block splits for this miner. Recording starts with this monitor.",
+    ledgerNote: "Amount is the ATV credited to this miner. Blocks credited together share one row, and the amount is their sum, not the full pool reward.",
     shares: "Valid shares, 24h",
     session: "Accepted / rejected",
     hold: "Pool is holding payouts",
@@ -870,15 +876,19 @@ function renderLedger() {
   $("colTime").textContent = t("colTime");
   $("colHeight").textContent = t("colHeight");
   $("colAmount").textContent = t("colAmount");
-  const list = last.blocks || [];
+  const list = last.rewards || [];
   if (!list.length) {
     $("ledgerBody").innerHTML = '<tr><td class="empty" colspan="3">' + esc(t("ledgerEmpty")) + "</td></tr>";
     return;
   }
-  $("ledgerBody").innerHTML = list.map((block) => {
-    const amount = block.reward_atv == null ? "—" : block.reward_atv + " ATV";
-    const href = esc(block.url || "https://scan.atveno.ai/");
-    return "<tr><td>" + esc(stamp(block.found_at)) + "</td><td><a href=\"" + href + "\" target=\"_blank\" rel=\"noreferrer\">#" + esc(block.height) + "</a></td><td class=\"amt\">" + esc(amount) + "</td></tr>";
+  $("ledgerBody").innerHTML = list.map((row) => {
+    const heights = (row.heights || []).filter((height) => height != null);
+    const amount = row.amount_atv == null ? "—" : row.amount_atv + " ATV";
+    let height = "—";
+    if (heights.length) {
+      height = heights.map((item) => '<a href="https://scan.atveno.ai/block/' + esc(item) + '" target="_blank" rel="noreferrer">#' + esc(item) + "</a>").join(" ");
+    }
+    return "<tr><td>" + esc(stamp(row.credited_at || row.found_at)) + "</td><td>" + height + "</td><td class=\"amt\">" + esc(amount) + "</td></tr>";
   }).join("");
 }
 
@@ -991,7 +1001,8 @@ function render(s) {
   drawSpark(s.history || []);
   const pool = s.pool || {};
   $("spend").textContent = pool.spendable_atv == null ? "—" : pool.spendable_atv + " ATV";
-  $("total").textContent = pool.total_atv == null ? "—" : pool.total_atv + " ATV";
+  $("creditNum").textContent = pool.total_atv == null ? "—" : pool.total_atv;
+  $("creditUnit").hidden = pool.total_atv == null;
   $("shares24").textContent = pool.valid_share_count_24h == null ? "—" : String(pool.valid_share_count_24h);
   $("session").textContent = s.accepted == null ? "—" : s.accepted + " / " + (s.rejected == null ? 0 : s.rejected);
   $("paynote").textContent = pool.payment_blocked ? t("hold") : (pool.frozen ? t("frozen") : "");

@@ -1,4 +1,5 @@
 __pycache__/
 *.pyc
 config.json
+miner-rewards.json
 .DS_Store

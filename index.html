@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ATVENO 矿机</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,520;7..72,680&family=Manrope:wght@430;560;700&family=Spline+Sans+Mono&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ink: #f6f1e7;
+    --mute: #c5cdc8;
+    --dim: #aeb7b1;
+    --bg: #1c2834;
+    --plate: #141e28;
+    --line: rgba(246, 241, 231, 0.14);
+    --filament: #e8b84a;
+    --filament-deep: #2b2416;
+    --sea: #8fd0c4;
+    --stop: #e39a8c;
+    --good: #c6d89a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(900px 420px at 8% -8%, rgba(232, 184, 74, 0.09), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: Manrope, "PingFang SC", "Noto Sans SC", sans-serif;
+    font-weight: 430;
+  }
+  button { font: inherit; color: inherit; }
+  .shell {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 292px 1fr;
+  }
+  aside {
+    background: var(--plate);
+    padding: 26px 22px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    border-right: 1px solid var(--line);
+  }
+  .toprow {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .mark {
+    font-family: Literata, "Songti SC", serif;
+    font-size: 30px;
+    letter-spacing: -0.035em;
+    line-height: 0.95;
+    margin: 0;
+  }
+  .mark span {
+    display: block;
+    margin-top: 6px;
+    color: var(--filament);
+    font-size: 18px;
+    font-weight: 520;
+  }
+  .lang {
+    display: flex;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(246, 241, 231, 0.04);
+  }
+  .lang button {
+    border: 0;
+    background: transparent;
+    padding: 6px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    color: var(--dim);
+    font-size: 13px;
+    font-weight: 560;
+  }
+  .lang button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--filament-deep);
+  }
+  .lang button:focus-visible,
+  .actions button:focus-visible {
+    outline: 2px solid var(--filament);
+    outline-offset: 2px;
+  }
+  .status-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--mute);
+    margin: 14px 0 0;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--dim);
+    flex: none;
+  }
+  .dot.on {
+    background: var(--good);
+    box-shadow: 0 0 0 5px rgba(198, 216, 154, 0.16);
+  }
+  .actions { display: flex; gap: 8px; }
+  .actions button {
+    border: 1px solid var(--line);
+    background: transparent;
+    min-height: 44px;
+    padding: 10px 16px;
+    cursor: pointer;
+    transition: background 160ms ease, transform 160ms ease;
+  }
+  .actions button:active:not(:disabled) { transform: translateY(1px); }
+  .actions button:disabled { opacity: 0.45; cursor: wait; }
+  #start {
+    background: var(--filament);
+    color: var(--filament-deep);
+    border-color: transparent;
+    font-weight: 700;
+  }
+  #start:hover:not(:disabled) { background: #f3c866; }
+  #stop { color: var(--stop); }
+  #stop:hover:not(:disabled) { background: rgba(227, 154, 140, 0.12); }
+  .toast { min-height: 1.4em; margin: 0; color: var(--sea); }
+  .rail-links { display: flex; flex-direction: column; }
+  .rail-links a {
+    color: var(--mute);
+    text-decoration: none;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid rgba(246, 241, 231, 0.08);
+  }
+  .rail-links a.pioneer { color: var(--filament); font-weight: 700; }
+  .rail-links a:hover { color: var(--ink); }
+  .rail-links a:focus-visible { outline: 2px solid var(--filament); outline-offset: 2px; }
+  .meta {
+    margin: auto 0 0;
+    color: var(--mute);
+    line-height: 1.6;
+    font-size: 14px;
+  }
+  .meta b { color: var(--ink); font-weight: 560; }
+  .meta a { color: var(--sea); text-underline-offset: 3px; }
+  .wallet {
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 13px;
+  }
+  main {
+    padding: 28px 40px 44px;
+    min-width: 0;
+  }
+  .face {
+    position: relative;
+    padding-bottom: 4px;
+  }
+  .face::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 8%;
+    bottom: 0;
+    height: 88px;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0 22px,
+      rgba(246, 241, 231, 0.07) 22px 23px
+    );
+    pointer-events: none;
+    mask-image: linear-gradient(90deg, #000 20%, transparent);
+  }
+  .rate {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin: 0;
+  }
+  .rate strong {
+    font-family: Literata, "Songti SC", serif;
+    font-weight: 680;
+    font-size: clamp(76px, 9vw, 124px);
+    letter-spacing: -0.05em;
+    line-height: 0.86;
+    color: var(--filament);
+    font-variant-numeric: tabular-nums;
+  }
+  .rate em {
+    font-style: normal;
+    font-size: 22px;
+    color: var(--mute);
+  }
+  .note {
+    position: relative;
+    color: var(--dim);
+    margin: 12px 0 0;
+    min-height: 1.4em;
+  }
+  svg.spark {
+    position: relative;
+    width: 100%;
+    height: 92px;
+    display: block;
+    margin-top: 6px;
+  }
+  .figures {
+    display: grid;
+    grid-template-columns: 1.35fr 1.1fr 1fr 1.15fr;
+    margin-top: 26px;
+    border-top: 1px solid var(--line);
+  }
+  .figures > div {
+    padding: 18px 22px 6px 0;
+  }
+  .figures > div + div {
+    padding-left: 22px;
+    border-left: 1px solid var(--line);
+  }
+  .figures p { margin: 0; color: var(--dim); font-size: 14px; }
+  .figures strong {
+    display: block;
+    margin-top: 6px;
+    font-family: Literata, "Songti SC", serif;
+    font-size: 32px;
+    font-weight: 520;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .figures .warn {
+    margin-top: 6px;
+    color: var(--stop);
+    font-size: 14px;
+    min-height: 1.2em;
+  }
+  .blocks { list-style: none; margin: 8px 0 0; padding: 0; }
+  .blocks li {
+    display: grid;
+    grid-template-columns: 7.5rem 1fr auto auto;
+    gap: 8px 16px;
+    align-items: baseline;
+    padding: 9px 0;
+    border-bottom: 1px solid rgba(246, 241, 231, 0.08);
+  }
+  .blocks a {
+    color: var(--filament);
+    font-family: Literata, "Songti SC", serif;
+    font-size: 22px;
+    letter-spacing: -0.03em;
+    text-decoration: none;
+  }
+  .blocks a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .blocks .when, .blocks .st { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .blocks .reward { font-variant-numeric: tabular-nums; }
+  .blocks li.fresh { animation: rise 520ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .blocks li.empty { display: block; color: var(--dim); }
+  #burst {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 30;
+    overflow: hidden;
+  }
+  .shock, .flare, .stamp { position: absolute; }
+  .shock {
+    left: 62%;
+    top: 30%;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border: 2px solid var(--filament);
+    border-radius: 50%;
+    animation: shock 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .shock.late { animation-delay: 90ms; border-color: var(--sea); }
+  .flare {
+    left: 22%;
+    top: 17%;
+    width: 46%;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--filament), transparent);
+    transform-origin: left center;
+    animation: flare 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .stamp {
+    right: 36px;
+    top: 22px;
+    font-family: Literata, "Songti SC", serif;
+    font-size: clamp(28px, 4vw, 46px);
+    letter-spacing: -0.04em;
+    color: var(--filament);
+    animation: stamp 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  @keyframes shock {
+    to { transform: scale(46); opacity: 0; }
+  }
+  @keyframes flare {
+    0% { transform: scaleX(0.15); opacity: 0; }
+    25% { opacity: 1; }
+    100% { transform: scaleX(1); opacity: 0; }
+  }
+  @keyframes stamp {
+    0% { opacity: 0; transform: translateY(10px) scale(0.96); }
+    18% { opacity: 1; transform: none; }
+    70% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-12px); }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: none; }
+  }
+  h2 {
+    font-size: 15px;
+    font-weight: 560;
+    margin: 30px 0 4px;
+    color: var(--mute);
+  }
+  .meters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 56px;
+  }
+  .meter {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 5px 14px;
+    align-items: baseline;
+    padding: 11px 0;
+    border-bottom: 1px solid rgba(246, 241, 231, 0.08);
+  }
+  .meter .name { color: var(--mute); }
+  .meter .val { font-variant-numeric: tabular-nums; color: var(--ink); }
+  .track {
+    grid-column: 1 / -1;
+    height: 4px;
+    background: rgba(246, 241, 231, 0.1);
+  }
+  .track i {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: var(--sea);
+    transition: width 240ms ease;
+  }
+  .meter.gpu { grid-column: 1 / -1; }
+  .meter.gpu .track i { background: var(--filament); }
+  pre.log {
+    margin: 10px 0 0;
+    min-height: 168px;
+    padding: 14px 16px;
+    background: rgba(20, 30, 40, 0.55);
+    border-left: 2px solid rgba(232, 184, 74, 0.55);
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #e4ebe7;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  @media (max-width: 980px) {
+    .shell { grid-template-columns: 1fr; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    .meta { margin-top: 0; }
+    main { padding: 22px 18px 36px; }
+    .figures, .meters { grid-template-columns: 1fr 1fr; }
+    .figures > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+    .figures > div:nth-child(n + 3) { border-top: 1px solid var(--line); margin-top: 8px; }
+  }
+  @media (max-width: 560px) {
+    .figures { grid-template-columns: 1fr; }
+    .figures > div,
+    .figures > div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+    .figures > div:first-child { border-top: 0; }
+    .meters { grid-template-columns: 1fr; column-gap: 0; }
+    .blocks li { grid-template-columns: 1fr auto; }
+    .blocks .when { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dot.on { box-shadow: none; }
+    .track i, .actions button { transition: none; }
+    .blocks li.fresh, .shock, .flare, .stamp { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div>
+      <div class="toprow">
+        <h1 class="mark">ATVENO <span id="markSub">矿机</span></h1>
+        <div class="lang" role="group" id="langSwitch" aria-label="Language">
+          <button type="button" data-lang="zh" id="langZh">中文</button>
+          <button type="button" data-lang="en" id="langEn">EN</button>
+        </div>
+      </div>
+      <p class="status-line"><i class="dot" id="dot"></i><span id="runline">正在连接监控</span></p>
+    </div>
+    <div class="actions">
+      <button id="start" type="button">启动矿机</button>
+      <button id="stop" type="button">关闭矿机</button>
+    </div>
+    <p class="toast" id="toast" role="status"></p>
+    <nav class="rail-links" id="railLinks"></nav>
+    <p class="meta" id="meta"></p>
+  </aside>
+  <main>
+    <div class="face">
+      <p class="rate"><strong id="rate">—</strong><em id="unit">kH/s</em></p>
+      <p class="note" id="rateNote"></p>
+      <svg class="spark" id="spark" viewBox="0 0 600 92" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+    <section class="figures">
+      <div>
+        <p id="labSpend">可支付</p>
+        <strong id="spend">—</strong>
+        <p class="warn" id="paynote"></p>
+      </div>
+      <div>
+        <p id="labTotal">累计入账</p>
+        <strong id="total">—</strong>
+      </div>
+      <div>
+        <p id="labShares">24 小时有效份额</p>
+        <strong id="shares24">—</strong>
+      </div>
+      <div>
+        <p id="labSession">这次接受 / 拒绝</p>
+        <strong id="session">—</strong>
+      </div>
+    </section>
+    <h2 id="labBlocks">矿池爆块</h2>
+    <ol class="blocks" id="blockList"></ol>
+    <h2 id="labMeters">这台 Mac 和虚拟机</h2>
+    <section class="meters" id="meters"></section>
+    <h2 id="labLog">矿工最近输出</h2>
+    <pre class="log" id="log"></pre>
+  </main>
+</div>
+<div id="burst" aria-hidden="true"></div>
+<script>
+const I18N = {
+  zh: {
+    title: "ATVENO 矿机",
+    mark: "矿机",
+    langLabel: "语言",
+    connecting: "正在连接监控",
+    running: "矿工在运行",
+    stopped: "矿工已停止",
+    vmOff: "虚拟机没开",
+    disconnected: "监控连接中断，正在重连",
+    start: "启动矿机",
+    stop: "关闭矿机",
+    starting: "正在启动…",
+    stopping: "正在关闭…",
+    failed: "操作失败",
+    already_running: "矿工已在运行",
+    started: "已启动",
+    vm_off: "虚拟机没有在运行",
+    stoppedAct: "已关闭",
+    not_running: "矿工没有在运行",
+    bad_action: "只能启动或关闭",
+    start_failed: "启动失败",
+    stop_failed: "关闭失败",
+    noRate: "还没有本机算力",
+    sourceLog: "来自本机日志",
+    sourceStatus: "来自矿工状态",
+    poolEst: "矿池估计",
+    uptime: "已运行",
+    spend: "可支付",
+    total: "累计入账",
+    shares: "24 小时有效份额",
+    session: "这次接受 / 拒绝",
+    hold: "矿池暂缓支付",
+    frozen: "地址已冻结",
+    pioneer: "算力先锋计划",
+    explorer: "区块浏览器",
+    faucet: "水龙头",
+    discord: "Discord 社区",
+    telegram: "Telegram",
+    blocksTitle: "矿池爆块",
+    noBlocks: "还没有矿池爆块。",
+    blocksWait: "正在读取爆块…",
+    blocksDown: "爆块记录暂时读不到。",
+    confirmations: "确认",
+    meters: "这台 Mac 和虚拟机",
+    log: "矿工最近输出",
+    noLog: "还没有日志。",
+    unread: "读不到",
+    cpu: "Mac CPU",
+    ram: "Mac 内存",
+    gpu: "Apple GPU",
+    vcpu: "虚拟机 CPU",
+    vram: "虚拟机内存",
+    threads: "线程",
+    poolOpen: "在矿池打开",
+    poolApi: "矿池接口",
+    synced: "同步",
+  },
+  en: {
+    title: "ATVENO miner",
+    mark: "miner",
+    langLabel: "Language",
+    connecting: "Connecting to the monitor",
+    running: "Miner is running",
+    stopped: "Miner is stopped",
+    vmOff: "Virtual machine is off",
+    disconnected: "Monitor disconnected, reconnecting",
+    start: "Start miner",
+    stop: "Stop miner",
+    starting: "Starting…",
+    stopping: "Stopping…",
+    failed: "The action failed",
+    already_running: "Miner is already running",
+    started: "Started",
+    vm_off: "The virtual machine is off",
+    stoppedAct: "Stopped",
+    not_running: "Miner is not running",
+    bad_action: "Start or stop only",
+    start_failed: "Start failed",
+    stop_failed: "Stop failed",
+    noRate: "No local hashrate yet",
+    sourceLog: "From the local log",
+    sourceStatus: "From miner status",
+    poolEst: "Pool estimate",
+    uptime: "Running",
+    spend: "Payable",
+    total: "Credited",
+    shares: "Valid shares, 24h",
+    session: "Accepted / rejected",
+    hold: "Pool is holding payouts",
+    frozen: "Address is frozen",
+    pioneer: "Pioneer program",
+    explorer: "Explorer",
+    faucet: "Faucet",
+    discord: "Discord",
+    telegram: "Telegram",
+    blocksTitle: "Pool blocks",
+    noBlocks: "No pool blocks yet.",
+    blocksWait: "Reading blocks…",
+    blocksDown: "Block history is unavailable.",
+    confirmations: "confirmations",
+    meters: "This Mac and the virtual machine",
+    log: "Recent miner output",
+    noLog: "No log yet.",
+    unread: "unread",
+    cpu: "Mac CPU",
+    ram: "Mac memory",
+    gpu: "Apple GPU",
+    vcpu: "VM CPU",
+    vram: "VM memory",
+    threads: "threads",
+    poolOpen: "Open on the pool",
+    poolApi: "Pool API",
+    synced: "Synced",
+  },
+};
+
+const LINKS = [
+  ["pioneer", "https://atveno.ai/pioneer/apply", "pioneer"],
+  ["explorer", "https://scan.atveno.ai/", ""],
+  ["faucet", "https://faucet.atveno.ai/", ""],
+  ["discord", "https://discord.com/channels/1547500178808770580/1574413303298400407", ""],
+  ["telegram", "https://t.me/atveno_labs", ""],
+];
+const BLOCK_STATUS = {
+  Submitted: { zh: "已提交", en: "Submitted" },
+  Confirmed: { zh: "已确认", en: "Confirmed" },
+  Orphaned: { zh: "孤块", en: "Orphaned" },
+};
+const SOURCE = {
+  log: "sourceLog",
+  status: "sourceStatus",
+  "本机日志": "sourceLog",
+  "矿工状态": "sourceStatus",
+};
+
+const $ = (id) => document.getElementById(id);
+let lang = localStorage.getItem("atveno-lang") === "en" ? "en" : "zh";
+let last = null;
+let linkDown = false;
+let blockSeeded = false;
+const seenHeights = new Set();
+
+function t(key) {
+  return I18N[lang][key] || key;
+}
+
+function say(code) {
+  if (!code) return "";
+  if (I18N[lang][code]) return t(code);
+  if (code === "stopped") return t("stoppedAct");
+  return code;
+}
+
+function fmtHps(hps) {
+  if (hps == null || Number.isNaN(Number(hps))) return { num: "—", unit: "kH/s" };
+  const n = Number(hps);
+  if (n >= 1e9) return { num: (n / 1e9).toFixed(2), unit: "GH/s" };
+  if (n >= 1e6) return { num: (n / 1e6).toFixed(2), unit: "MH/s" };
+  if (n >= 1e3) return { num: (n / 1e3).toFixed(1), unit: "kH/s" };
+  return { num: Math.round(n).toString(), unit: "H/s" };
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
+function applyChrome() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.title = t("title");
+  $("langSwitch").setAttribute("aria-label", t("langLabel"));
+  $("langZh").setAttribute("aria-pressed", lang === "zh" ? "true" : "false");
+  $("langEn").setAttribute("aria-pressed", lang === "en" ? "true" : "false");
+  $("markSub").textContent = t("mark");
+  $("start").textContent = t("start");
+  $("stop").textContent = t("stop");
+  $("labSpend").textContent = t("spend");
+  $("labTotal").textContent = t("total");
+  $("labShares").textContent = t("shares");
+  $("labSession").textContent = t("session");
+  $("labBlocks").textContent = t("blocksTitle");
+  $("labMeters").textContent = t("meters");
+  $("labLog").textContent = t("log");
+  $("railLinks").innerHTML = LINKS.map(([key, href, cls]) =>
+    '<a class="' + cls + '" href="' + href + '" target="_blank" rel="noreferrer">' + esc(t(key)) + "</a>"
+  ).join("");
+  if (linkDown) $("runline").textContent = t("disconnected");
+  else if (!last) $("runline").textContent = t("connecting");
+}
+
+function bar(name, percent, extra, cls) {
+  const p = percent == null ? 0 : Math.max(0, Math.min(100, Number(percent)));
+  const label = percent == null ? t("unread") : percent + "%";
+  const tail = extra ? " · " + extra : "";
+  return '<div class="meter ' + (cls || "") + '"><span class="name">' + esc(name) +
+    '</span><span class="val">' + esc(label + tail) +
+    '</span><div class="track"><i style="width:' + p + '%"></i></div></div>';
+}
+
+function drawSpark(history) {
+  const svg = $("spark");
+  if (!history || history.length < 2) {
+    svg.innerHTML = "";
+    return;
+  }
+  const w = 600;
+  const h = 92;
+  const vals = history.map((p) => p.hps);
+  const min = Math.min.apply(null, vals);
+  const max = Math.max.apply(null, vals);
+  const span = Math.max(1, max - min);
+  const pts = vals.map((v, i) => {
+    const x = (i / (vals.length - 1)) * w;
+    const y = h - 10 - ((v - min) / span) * (h - 22);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  });
+  const line = pts.join(" ");
+  const area = "0," + h + " " + line + " " + w + "," + h;
+  svg.innerHTML =
+    '<polygon points="' + area + '" fill="rgba(232,184,74,0.16)"></polygon>' +
+    '<polyline fill="none" stroke="#e8b84a" stroke-width="2.2" points="' + line + '"></polyline>';
+}
+
+function clock(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleTimeString(lang === "zh" ? "zh-CN" : "en-GB", { hour12: false });
+}
+
+function statusText(status) {
+  const row = BLOCK_STATUS[status];
+  return row ? row[lang] : (status || "");
+}
+
+function burst(block) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const layer = $("burst");
+  const flare = document.createElement("i");
+  flare.className = "flare";
+  const ring = document.createElement("i");
+  ring.className = "shock";
+  const ring2 = document.createElement("i");
+  ring2.className = "shock late";
+  const stamp = document.createElement("b");
+  stamp.className = "stamp";
+  stamp.textContent = "#" + block.height;
+  layer.append(flare, ring, ring2, stamp);
+  setTimeout(() => { flare.remove(); ring.remove(); ring2.remove(); stamp.remove(); }, 1300);
+}
+
+function renderBlocks(s) {
+  const list = s.blocks;
+  const box = $("blockList");
+  if (!list) {
+    box.innerHTML = '<li class="empty">' + esc(s.blocks_error ? t("blocksDown") : t("blocksWait")) + "</li>";
+    return;
+  }
+  const fresh = [];
+  list.forEach((block) => {
+    if (block.height == null) return;
+    if (blockSeeded && !seenHeights.has(block.height)) fresh.push(block);
+    seenHeights.add(block.height);
+  });
+  blockSeeded = true;
+  if (fresh.length) {
+    burst(fresh.reduce((best, block) => (block.height > best.height ? block : best)));
+  }
+  const freshSet = new Set(fresh.map((block) => block.height));
+  if (!list.length) {
+    box.innerHTML = '<li class="empty">' + esc(t("noBlocks")) + "</li>";
+    return;
+  }
+  box.innerHTML = list.map((block) => {
+    const reward = block.reward_atv == null ? "" : block.reward_atv + " ATV";
+    const confirms = block.confirmations == null ? "" : block.confirmations + " " + t("confirmations");
+    return '<li class="' + (freshSet.has(block.height) ? "fresh" : "") + '">' +
+      '<a href="' + esc(block.url || "https://scan.atveno.ai/") + '" target="_blank" rel="noreferrer">#' + esc(block.height) + "</a>" +
+      '<span class="reward">' + esc(reward) + "</span>" +
+      '<span class="st">' + esc(statusText(block.status)) + (confirms ? " · " + esc(confirms) : "") + "</span>" +
+      '<span class="when">' + esc(clock(block.found_at)) + "</span></li>";
+  }).join("");
+}
+
+function render(s) {
+  last = s;
+  linkDown = false;
+  const on = !!s.miner_running;
+  $("dot").className = on ? "dot on" : "dot";
+  $("runline").textContent = on ? t("running") : (s.vm_running ? t("stopped") : t("vmOff"));
+  const rate = fmtHps(s.hashrate_hps);
+  $("rate").textContent = rate.num;
+  $("unit").textContent = rate.unit;
+  const poolH = s.pool && s.pool.current_hashrate_hps;
+  const poolTxt = poolH == null ? "" : t("poolEst") + " " + fmtHps(poolH).num + " " + fmtHps(poolH).unit;
+  const sourceKey = SOURCE[s.hashrate_source];
+  const bits = [
+    sourceKey ? t(sourceKey) : (s.hashrate_hps == null ? t("noRate") : ""),
+    poolTxt,
+    s.uptime ? t("uptime") + " " + s.uptime : "",
+  ].filter(Boolean);
+  $("rateNote").textContent = bits.join(" · ");
+  drawSpark(s.history || []);
+  const pool = s.pool || {};
+  $("spend").textContent = pool.spendable_atv == null ? "—" : pool.spendable_atv + " ATV";
+  $("total").textContent = pool.total_atv == null ? "—" : pool.total_atv + " ATV";
+  $("shares24").textContent = pool.valid_share_count_24h == null ? "—" : String(pool.valid_share_count_24h);
+  $("session").textContent = s.accepted == null ? "—" : s.accepted + " / " + (s.rejected == null ? 0 : s.rejected);
+  $("paynote").textContent = pool.payment_blocked ? t("hold") : (pool.frozen ? t("frozen") : "");
+  renderBlocks(s);
+  const host = s.host || {};
+  const gpu = host.gpu || {};
+  const guest = s.guest || {};
+  const ram = host.mem_used_gb != null ? host.mem_used_gb + " / " + host.mem_total_gb + " GB" : "";
+  const vram = guest.mem_used_gb != null ? guest.mem_used_gb + " / " + guest.mem_total_gb + " GB" : "";
+  $("meters").innerHTML = [
+    bar(t("cpu"), host.cpu_percent),
+    bar(t("vcpu"), guest.cpu_percent),
+    bar(t("ram"), host.mem_percent, ram),
+    bar(t("vram"), guest.mem_percent, vram),
+    bar(t("gpu"), gpu.device_percent, gpu.name || "", "gpu"),
+  ].join("");
+  $("log").textContent = (s.log_lines && s.log_lines.length) ? s.log_lines.join("\n") : t("noLog");
+  const wallet = s.wallet || "";
+  const short = wallet ? wallet.slice(0, 6) + "…" + wallet.slice(-4) : "";
+  const rows = [];
+  rows.push("<b>" + esc(s.worker || "") + "</b> · " + esc(s.threads || "") + " " + esc(t("threads")));
+  rows.push(esc(s.pool_url || ""));
+  if (wallet) {
+    rows.push('<a class="wallet" href="https://k7pool.com/address/' + esc(wallet) + '" target="_blank" rel="noreferrer">' + esc(short) + " " + esc(t("poolOpen")) + "</a>");
+  }
+  if (s.error) rows.push(esc(say(s.error) === s.error ? s.error : say(s.error)));
+  if (s.pool_error) rows.push(esc(t("poolApi")) + "：" + esc(s.pool_error));
+  rows.push(esc(t("synced")) + " " + esc(s.updated_at || "—"));
+  $("meta").innerHTML = rows.join("<br>");
+}
+
+function setLang(next) {
+  lang = next === "en" ? "en" : "zh";
+  localStorage.setItem("atveno-lang", lang);
+  applyChrome();
+  if (last) render(last);
+}
+
+async function act(action) {
+  $("start").disabled = true;
+  $("stop").disabled = true;
+  $("toast").textContent = action === "start" ? t("starting") : t("stopping");
+  try {
+    const res = await fetch("/api/miner", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: action }),
+    });
+    const data = await res.json();
+    $("toast").textContent = say(data.code || data.error) || t("failed");
+  } catch (err) {
+    $("toast").textContent = t("failed");
+  } finally {
+    $("start").disabled = false;
+    $("stop").disabled = false;
+  }
+}
+
+$("start").onclick = () => act("start");
+$("stop").onclick = () => act("stop");
+$("langZh").onclick = () => setLang("zh");
+$("langEn").onclick = () => setLang("en");
+applyChrome();
+
+const source = new EventSource("/api/events");
+source.onmessage = (ev) => {
+  try { render(JSON.parse(ev.data)); } catch (e) {}
+};
+source.onerror = () => {
+  linkDown = true;
+  $("runline").textContent = t("disconnected");
+};
+</script>
+</body>
+</html>

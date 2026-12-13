@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+"""本机 ATVENO 挖矿监控。只监听 127.0.0.1。"""
+
+import json
+import os
+import queue
+import re
+import subprocess
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+CONFIG = json.loads((ROOT / "config.json").read_text())
+LIMA_HOME = CONFIG["lima_home"]
+INSTANCE = CONFIG["instance"]
+LISTEN_HOST, LISTEN_PORT = CONFIG["listen"].split(":")
+LISTEN_PORT = int(LISTEN_PORT)
+
+GUEST_PY = r"""
+import json, os, urllib.request
+home = os.path.expanduser("~")
+log_path = os.path.join(home, "atveno", "miner.log")
+tail = ""
+if os.path.isfile(log_path):
+    with open(log_path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - 16000))
+        tail = f.read().decode("utf-8", "replace")
+parts = open("/proc/stat").readline().split()
+vals = [int(x) for x in parts[1:]]
+idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+total = sum(vals)
+pct = None
+state = "/tmp/atveno-dash-cpu"
+try:
+    prev_t, prev_i = [int(x) for x in open(state).read().split()]
+    dt, di = total - prev_t, idle - prev_i
+    if dt > 0:
+        pct = round((1 - di / dt) * 100, 1)
+except Exception:
+    pass
+open(state, "w").write(f"{total} {idle}\n")
+mem = {}
+for line in open("/proc/meminfo"):
+    key, rest = line.split(":", 1)
+    mem[key] = int(rest.strip().split()[0])
+total_kb = mem.get("MemTotal", 0)
+avail_kb = mem.get("MemAvailable", mem.get("MemFree", 0))
+used_kb = max(0, total_kb - avail_kb)
+status = None
+metrics = None
+try:
+    with urllib.request.urlopen("http://127.0.0.1:4060/status", timeout=0.4) as resp:
+        status = json.loads(resp.read().decode())
+except Exception:
+    status = None
+try:
+    with urllib.request.urlopen("http://127.0.0.1:4060/metrics", timeout=0.4) as resp:
+        metrics = resp.read().decode("utf-8", "replace")
+except Exception:
+    metrics = None
+running = os.system("pgrep -x atveno-miner >/dev/null 2>&1") == 0
+print("DASHJSON " + json.dumps({
+    "running": running,
+    "cpu_percent": pct,
+    "mem_total_kb": total_kb,
+    "mem_used_kb": used_kb,
+    "log": tail,
+    "status": status,
+    "metrics": metrics,
+}))
+"""
+
+LOCK = threading.Lock()
+CLIENTS = []
+STATE = {
+    "updated_at": None,
+    "miner_running": False,
+    "vm_running": False,
+    "error": None,
+    "hashrate_hps": None,
+    "hashrate_source": None,
+    "accepted": None,
+    "rejected": None,
+    "invalid": None,
+    "uptime": None,
+    "pool_url": CONFIG["pool_url"],
+    "wallet": CONFIG["wallet"],
+    "worker": CONFIG["worker"],
+    "threads": CONFIG["threads"],
+    "pool": None,
+    "pool_error": None,
+    "host": {},
+    "guest": {},
+    "log_lines": [],
+    "history": [],
+    "action": None,
+}
+HISTORY = []
+POOL_CACHE = {"at": 0, "data": None, "error": None}
+BLOCK_CACHE = {"at": 0, "data": None, "error": None}
+EXPLORER = "https://scan.atveno.ai"
+GPU_CACHE = {"at": 0, "device": None, "renderer": None, "name": "Apple M2 Pro"}
+
+
+def lima(args, timeout=25):
+    env = os.environ.copy()
+    env["LIMA_HOME"] = LIMA_HOME
+    return subprocess.run(
+        ["limactl", *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=env,
+    )
+
+
+def vm_status():
+    try:
+        result = lima(["list", INSTANCE, "--format", "{{.Status}}"], timeout=8)
+    except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
+        return f"error:{exc}"
+    if result.returncode != 0:
+        return "missing"
+    return (result.stdout or "").strip() or "missing"
+
+
+def wei_atv(value):
+    try:
+        amount = int(value)
+    except (TypeError, ValueError):
+        return None
+    sign = "-" if amount < 0 else ""
+    amount = abs(amount)
+    whole, frac = divmod(amount, 10**18)
+    digits = f"{frac:018d}"[:4].rstrip("0")
+    if frac and not digits:
+        text = f"{whole}.0000+" if whole else "<0.0001"
+    elif digits:
+        text = f"{whole}.{digits}"
+    else:
+        text = str(whole)
+    return sign + text
+
+
+def parse_log(text):
+    hashrate = None
+    accepted = rejected = invalid = None
+    uptime = None
+    unit_scale = {"": 1, "k": 1e3, "m": 1e6, "g": 1e9, "t": 1e12}
+    for line in text.splitlines():
+        up = re.search(r"uptime\s+([0-9:]+)", line)
+        if up:
+            uptime = up.group(1)
+        row = re.search(
+            r"cpu\s+([0-9.]+)\s+([kMGT]?)H/s\s+.*?(\d+)\s*/\s*(\d+)\s*/\s*(\d+)",
+            line,
+        )
+        if row:
+            scale = unit_scale[row.group(2).lower()]
+            hashrate = float(row.group(1)) * scale
+            accepted = int(row.group(3))
+            rejected = int(row.group(4))
+            invalid = int(row.group(5))
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    return hashrate, accepted, rejected, invalid, uptime, lines[-12:]
+
+
+def parse_metrics(text):
+    if not text:
+        return None, None, None, None
+    found = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        match = re.match(r"([a-zA-Z0-9_:]+)(?:\{[^}]*\})?\s+([0-9.eE+-]+)", line)
+        if match:
+            found.setdefault(match.group(1), float(match.group(2)))
+    hps = found.get("atveno_miner_hashrate_hps")
+    accepted = found.get("atveno_miner_shares_accepted") or found.get("atveno_miner_pool_shares_accepted")
+    rejected = found.get("atveno_miner_shares_rejected") or found.get("atveno_miner_pool_shares_rejected")
+    return hps, accepted, rejected, found
+
+
+def host_stats():
+    import psutil
+
+    mem = psutil.virtual_memory()
+    return {
+        "cpu_percent": round(psutil.cpu_percent(interval=0.4), 1),
+        "mem_percent": round(mem.percent, 1),
+        "mem_used_gb": round(mem.used / 1024**3, 2),
+        "mem_total_gb": round(mem.total / 1024**3, 1),
+    }
+
+
+def gpu_stats():
+    now = time.time()
+    if now - GPU_CACHE["at"] < 2 and GPU_CACHE["device"] is not None:
+        return {
+            "name": GPU_CACHE["name"],
+            "device_percent": GPU_CACHE["device"],
+            "renderer_percent": GPU_CACHE["renderer"],
+        }
+    try:
+        result = subprocess.run(
+            ["ioreg", "-r", "-c", "IOAccelerator", "-l"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        text = result.stdout
+        device = re.search(r'"Device Utilization %"=(\d+)', text)
+        renderer = re.search(r'"Renderer Utilization %"=(\d+)', text)
+        GPU_CACHE.update(
+            {
+                "at": now,
+                "device": int(device.group(1)) if device else None,
+                "renderer": int(renderer.group(1)) if renderer else None,
+            }
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        GPU_CACHE["at"] = now
+    return {
+        "name": GPU_CACHE["name"],
+        "device_percent": GPU_CACHE["device"],
+        "renderer_percent": GPU_CACHE["renderer"],
+    }
+
+
+def fetch_pool():
+    now = time.time()
+    if now - POOL_CACHE["at"] < 12 and (POOL_CACHE["data"] or POOL_CACHE["error"]):
+        return POOL_CACHE["data"], POOL_CACHE["error"]
+    try:
+        request = urllib.request.Request(
+            CONFIG["pool_api"],
+            headers={"User-Agent": "atveno-miner-dashboard"},
+        )
+        with urllib.request.urlopen(request, timeout=8) as resp:
+            data = json.loads(resp.read().decode())
+        POOL_CACHE.update({"at": now, "data": data, "error": None})
+    except Exception as exc:
+        POOL_CACHE.update({"at": now, "data": POOL_CACHE["data"], "error": str(exc)})
+    return POOL_CACHE["data"], POOL_CACHE["error"]
+
+
+def fetch_blocks():
+    now = time.time()
+    if now - BLOCK_CACHE["at"] < 8 and (BLOCK_CACHE["data"] is not None or BLOCK_CACHE["error"]):
+        return BLOCK_CACHE["data"], BLOCK_CACHE["error"]
+    url = CONFIG.get("blocks_api") or "https://k7pool.com/api/v1/blocks"
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "atveno-miner-dashboard"})
+        with urllib.request.urlopen(request, timeout=8) as resp:
+            data = json.loads(resp.read().decode())
+        items = data.get("items") if isinstance(data, dict) else None
+        view = []
+        for item in (items or [])[:12]:
+            height = item.get("block_number")
+            view.append(
+                {
+                    "height": height,
+                    "hash": item.get("block_hash"),
+                    "found_at": item.get("found_at"),
+                    "status": item.get("status"),
+                    "reward_atv": wei_atv(item.get("miner_reward_wei")),
+                    "confirmations": item.get("confirmation_count"),
+                    "url": f"{EXPLORER}/block/{height}" if height is not None else EXPLORER,
+                }
+            )
+        BLOCK_CACHE.update({"at": now, "data": view, "error": None})
+    except Exception as exc:
+        BLOCK_CACHE.update({"at": now, "data": BLOCK_CACHE["data"], "error": str(exc)})
+    return BLOCK_CACHE["data"], BLOCK_CACHE["error"]
+
+
+def guest_snapshot():
+    import base64
+
+    payload = base64.b64encode(GUEST_PY.encode()).decode()
+    command = f"python3 -c 'import base64; exec(base64.b64decode(\"{payload}\"))'"
+    result = lima(["shell", INSTANCE, "--", "bash", "-lc", command], timeout=12)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or "虚拟机查询失败").strip())
+    line = next((item[9:] for item in reversed((result.stdout or "").splitlines()) if item.startswith("DASHJSON ")), None)
+    if not line:
+        raise RuntimeError((result.stderr or "虚拟机没有返回数据").strip())
+    return json.loads(line)
+
+
+def publish():
+    payload = json.dumps(STATE, ensure_ascii=False)
+    dead = []
+    for client in CLIENTS:
+        try:
+            client.put_nowait(payload)
+        except queue.Full:
+            try:
+                client.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                client.put_nowait(payload)
+            except queue.Full:
+                dead.append(client)
+    for client in dead:
+        if client in CLIENTS:
+            CLIENTS.remove(client)
+
+
+def collect_once():
+    vm = vm_status()
+    host = host_stats()
+    gpu = gpu_stats()
+    pool, pool_error = fetch_pool()
+    blocks, blocks_error = fetch_blocks()
+    guest = None
+    error = None
+    if vm == "Running":
+        try:
+            guest = guest_snapshot()
+        except Exception as exc:
+            error = str(exc)
+    elif vm.startswith("error"):
+        error = vm
+
+    hashrate = accepted = rejected = invalid = uptime = None
+    source = None
+    log_lines = []
+    running = False
+    if guest:
+        running = bool(guest.get("running"))
+        hashrate, accepted, rejected, invalid, uptime, log_lines = parse_log(guest.get("log") or "")
+        if hashrate is not None:
+            source = "log"
+        metric_hps, metric_acc, metric_rej, _found = parse_metrics(guest.get("metrics"))
+        if metric_hps:
+            hashrate = metric_hps
+            source = "status"
+        if metric_acc is not None:
+            accepted = int(metric_acc)
+        if metric_rej is not None:
+            rejected = int(metric_rej)
+
+    if hashrate is not None:
+        HISTORY.append({"t": int(time.time()), "hps": round(hashrate)})
+        del HISTORY[:-180]
+
+    pool_view = None
+    if pool:
+        pool_view = {
+            "spendable_atv": wei_atv(pool.get("spendable_wei")),
+            "reserved_atv": wei_atv(pool.get("reserved_wei")),
+            "total_atv": wei_atv(pool.get("total_wei")),
+            "current_hashrate_hps": _num(pool.get("current_hashrate")),
+            "average_hashrate_24h_hps": _num(pool.get("average_hashrate_24h")),
+            "valid_share_count_24h": pool.get("valid_share_count_24h"),
+            "invalid_share_count_24h": pool.get("invalid_share_count_24h"),
+            "stale_share_count_24h": pool.get("stale_share_count_24h"),
+            "online_workers": pool.get("online_worker_count"),
+            "payment_blocked": pool.get("payment_blocked"),
+            "frozen": pool.get("frozen"),
+            "updated_at": pool.get("updated_at"),
+        }
+
+    guest_view = None
+    if guest:
+        total_kb = guest.get("mem_total_kb") or 0
+        used_kb = guest.get("mem_used_kb") or 0
+        guest_view = {
+            "cpu_percent": guest.get("cpu_percent"),
+            "mem_percent": round(used_kb / total_kb * 100, 1) if total_kb else None,
+            "mem_used_gb": round(used_kb / 1024**2, 2),
+            "mem_total_gb": round(total_kb / 1024**2, 1),
+        }
+
+    with LOCK:
+        STATE.update(
+            {
+                "updated_at": time.strftime("%H:%M:%S"),
+                "miner_running": running,
+                "vm_running": vm == "Running",
+                "vm_status": vm,
+                "error": error,
+                "hashrate_hps": None if hashrate is None else round(hashrate),
+                "hashrate_source": source,
+                "accepted": accepted,
+                "rejected": rejected,
+                "invalid": invalid,
+                "uptime": uptime,
+                "pool": pool_view,
+                "pool_error": pool_error,
+                "blocks": blocks or [],
+                "blocks_error": blocks_error,
+                "host": {**host, "gpu": gpu},
+                "guest": guest_view,
+                "log_lines": log_lines,
+                "history": list(HISTORY),
+            }
+        )
+        publish()
+
+
+def _num(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def loop():
+    while True:
+        started = time.time()
+        try:
+            collect_once()
+        except Exception as exc:
+            with LOCK:
+                STATE["error"] = str(exc)
+                STATE["updated_at"] = time.strftime("%H:%M:%S")
+                publish()
+        time.sleep(max(0.2, 1.2 - (time.time() - started)))
+
+
+def start_miner():
+    status = vm_status()
+    if status != "Running":
+        lima(["start", INSTANCE], timeout=180)
+    probe = lima(
+        ["shell", INSTANCE, "--", "bash", "-lc", "pgrep -x atveno-miner >/dev/null && echo RUNNING || echo STOPPED"],
+        timeout=15,
+    )
+    if "RUNNING" in probe.stdout:
+        return "already_running"
+    command = (
+        "mkdir -p \"$HOME/atveno\" && cd \"$HOME/atveno\" && "
+        "nohup /opt/atveno/atveno-miner "
+        f"--pool-url {CONFIG['pool_url']} "
+        f"--pool-login {CONFIG['login']} "
+        f"--cpu {int(CONFIG['threads'])} "
+        f"--status-bind {CONFIG['status_bind']} "
+        "> miner.log 2>&1 & echo STARTED"
+    )
+    result = lima(["shell", INSTANCE, "--", "bash", "-lc", command], timeout=20)
+    if result.returncode != 0 or "STARTED" not in result.stdout:
+        raise RuntimeError((result.stderr or result.stdout or "start_failed").strip())
+    return "started"
+
+
+def stop_miner():
+    if vm_status() != "Running":
+        return "vm_off"
+    result = lima(
+        ["shell", INSTANCE, "--", "bash", "-lc", "if pgrep -x atveno-miner >/dev/null; then pkill -x atveno-miner; echo KILLED; else echo STOPPED; fi"],
+        timeout=15,
+    )
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or "stop_failed").strip())
+    return "stopped" if "KILLED" in result.stdout else "not_running"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+
+    def _json(self, code, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            body = (ROOT / "index.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/snapshot":
+            with LOCK:
+                self._json(200, STATE)
+            return
+        if path == "/api/events":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            client = queue.Queue(maxsize=4)
+            with LOCK:
+                CLIENTS.append(client)
+                client.put(json.dumps(STATE, ensure_ascii=False))
+            try:
+                while True:
+                    try:
+                        payload = client.get(timeout=15)
+                    except queue.Empty:
+                        self.wfile.write(b": ping\n\n")
+                    else:
+                        self.wfile.write(b"data: " + payload.encode() + b"\n\n")
+                    self.wfile.flush()
+            except Exception:
+                pass
+            finally:
+                if client in CLIENTS:
+                    CLIENTS.remove(client)
+            return
+        self._json(404, {"error": "没有这个地址"})
+
+    def do_POST(self):
+        if self.path.split("?", 1)[0] != "/api/miner":
+            self._json(404, {"error": "没有这个地址"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self._json(400, {"error": "请求不是 JSON"})
+            return
+        action = payload.get("action")
+        try:
+            if action == "start":
+                code = start_miner()
+            elif action == "stop":
+                code = stop_miner()
+            else:
+                self._json(400, {"error": "bad_action"})
+                return
+        except Exception as exc:
+            self._json(500, {"error": str(exc)})
+            return
+        threading.Thread(target=collect_once, daemon=True).start()
+        self._json(200, {"ok": True, "code": code})
+
+
+def main():
+    threading.Thread(target=loop, daemon=True).start()
+    server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
+    print(f"ATVENO 监控台 http://{LISTEN_HOST}:{LISTEN_PORT}", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

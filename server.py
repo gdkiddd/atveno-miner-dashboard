@@ -37,6 +37,10 @@ MINER_BIN = CONFIG.get("miner_bin") or "/opt/atveno/atveno-miner"
 WSL_DISTRO = CONFIG.get("wsl_distro") or "Ubuntu"
 LISTEN_HOST, LISTEN_PORT = CONFIG["listen"].split(":")
 LISTEN_PORT = int(LISTEN_PORT)
+DASH_VERSION = "0.4.0"
+DASH_REPO = "https://github.com/gdkiddd/atveno-miner-dashboard"
+POOL_URL_RE = re.compile(r"^stratum\+(?:tcp|ssl)://[A-Za-z0-9._:-]+(?::\d+)?(?:/[^\s]*)?$")
+WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
 GUEST_PY = r"""
 import json, os, urllib.request
@@ -110,6 +114,9 @@ STATE = {
     "pool_url": CONFIG["pool_url"],
     "wallet": CONFIG["wallet"],
     "worker": CONFIG["worker"],
+    "miner_version": None,
+    "dashboard_version": DASH_VERSION,
+    "dashboard_repo": DASH_REPO,
     "threads": CONFIG["threads"],
     "pool": None,
     "pool_error": None,
@@ -127,6 +134,7 @@ BLOCK_CACHE = {"at": 0, "data": None, "raw": None, "error": None}
 LEDGER_PATH = ROOT / "miner-rewards.json"
 LEDGER = None
 LEDGER_WAIT = False
+MINER_VERSION = None
 EXPLORER = "https://scan.atveno.ai"
 GPU_CACHE = {"at": 0, "device": None, "renderer": None, "name": "GPU"}
 
@@ -577,6 +585,12 @@ def collect_once():
         if metric_rej is not None:
             rejected = int(metric_rej)
 
+    global MINER_VERSION
+    if guest:
+        info = (guest.get("status") or {}).get("build_info") if isinstance(guest.get("status"), dict) else None
+        if isinstance(info, dict) and info.get("version"):
+            MINER_VERSION = str(info["version"])
+
     if hashrate is not None:
         HISTORY.append({"t": int(time.time()), "hps": round(hashrate)})
         del HISTORY[:-180]
@@ -624,6 +638,11 @@ def collect_once():
                 "rejected": rejected,
                 "invalid": invalid,
                 "uptime": uptime,
+                "pool_url": CONFIG["pool_url"],
+                "wallet": CONFIG["wallet"],
+                "miner_version": MINER_VERSION,
+                "dashboard_version": DASH_VERSION,
+                "dashboard_repo": DASH_REPO,
                 "pool": pool_view,
                 "pool_error": pool_error,
                 "network": network,
@@ -776,6 +795,40 @@ def stop_guest():
     return "stopped" if "KILLED" in result.stdout else "not_running"
 
 
+def apply_settings(pool_url, wallet):
+    pool_url = str(pool_url or "").strip()
+    wallet = str(wallet or "").strip()
+    if not POOL_URL_RE.fullmatch(pool_url):
+        return "bad_pool"
+    if not WALLET_RE.fullmatch(wallet):
+        return "bad_wallet"
+    if pool_url == CONFIG.get("pool_url") and wallet == CONFIG.get("wallet"):
+        return "saved"
+    previous = CONFIG.get("wallet")
+    CONFIG["pool_url"] = pool_url
+    CONFIG["wallet"] = wallet
+    worker = str(CONFIG.get("worker") or "worker")
+    CONFIG["login"] = f"{wallet}.{worker}"
+    api = str(CONFIG.get("pool_api") or "")
+    CONFIG["pool_api"] = re.sub(r"/address/0x[0-9a-fA-F]{40}", "/address/" + wallet, api, count=1)
+    target = ROOT / "config.json"
+    mode = 0o600
+    try:
+        mode = os.stat(target).st_mode & 0o777
+    except OSError:
+        pass
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(CONFIG, ensure_ascii=False, indent=2) + "\n")
+    os.chmod(tmp, mode)
+    tmp.replace(target)
+    POOL_CACHE["at"] = 0
+    if wallet != previous:
+        global LEDGER
+        LEDGER = {"total_wei": None, "seen": [], "rows": []}
+        save_ledger()
+    return "saved"
+
+
 def start_miner():
     if BACKEND == "native":
         return start_native()
@@ -844,14 +897,26 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "没有这个地址"})
 
     def do_POST(self):
-        if self.path.split("?", 1)[0] != "/api/miner":
-            self._json(404, {"error": "没有这个地址"})
-            return
+        path = self.path.split("?", 1)[0]
         length = int(self.headers.get("Content-Length") or 0)
+        if length > 8192:
+            self._json(400, {"error": "bad_action"})
+            return
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
             self._json(400, {"error": "请求不是 JSON"})
+            return
+        if path == "/api/settings":
+            code = apply_settings(payload.get("pool_url"), payload.get("wallet"))
+            if code != "saved":
+                self._json(400, {"ok": False, "code": code})
+                return
+            threading.Thread(target=collect_once, daemon=True).start()
+            self._json(200, {"ok": True, "code": code})
+            return
+        if path != "/api/miner":
+            self._json(404, {"error": "没有这个地址"})
             return
         action = payload.get("action")
         try:

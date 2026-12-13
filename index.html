@@ -119,7 +119,7 @@
     transition: background 160ms ease, transform 160ms ease;
   }
   .actions button:active:not(:disabled) { transform: translateY(1px); }
-  .actions button:disabled { opacity: 0.45; cursor: wait; }
+  .actions button:disabled { opacity: 0.45; cursor: not-allowed; }
   #start {
     background: var(--filament);
     color: var(--filament-deep);
@@ -143,11 +143,65 @@
   .rail-links a:hover { color: var(--ink); }
   .rail-links a:focus-visible { outline: 2px solid var(--filament); outline-offset: 2px; }
   .meta {
-    margin: auto 0 0;
+    margin: 18px 0 0;
     color: var(--mute);
     line-height: 1.6;
     font-size: 14px;
   }
+  .foot {
+    margin-top: auto;
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    padding-top: 18px;
+  }
+  #settingsBtn {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--mute);
+    background: transparent;
+    border: 1px solid rgba(246, 241, 231, 0.16);
+    cursor: pointer;
+  }
+  #settingsBtn:hover,
+  #settingsBtn:focus-visible { color: var(--filament); border-color: var(--filament); }
+  .versions {
+    min-width: 0;
+    color: var(--mute);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .versions p { margin: 0; }
+  .versions a { color: var(--sea); text-underline-offset: 3px; word-break: break-all; }
+  .settings-card { width: min(480px, 100%); max-height: none; }
+  .settings-card h2 { margin: 0; color: var(--ink); font-size: 22px; }
+  .settings-card label { display: block; margin-top: 14px; color: var(--dim); font-size: 14px; }
+  .settings-card input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 10px 12px;
+    border: 1px solid rgba(246, 241, 231, 0.16);
+    background: rgba(20, 30, 40, 0.55);
+    color: var(--ink);
+    font: 14px/1.4 "Spline Sans Mono", ui-monospace, monospace;
+  }
+  .settings-card input:focus-visible { outline: 2px solid var(--filament); outline-offset: 2px; }
+  .settings-error { min-height: 1.3em; margin: 12px 0 0; color: var(--stop); }
+  .settings-actions { display: flex; gap: 10px; margin-top: 16px; }
+  .settings-actions button {
+    min-height: 40px;
+    padding: 8px 16px;
+    cursor: pointer;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: inherit;
+  }
+  #settingsSave { background: var(--filament); color: var(--filament-deep); border-color: transparent; font-weight: 700; }
   .meta b { color: var(--ink); font-weight: 560; }
   .meta a { color: var(--sea); text-underline-offset: 3px; }
   .wallet {
@@ -544,6 +598,18 @@
     <p class="toast" id="toast" role="status"></p>
     <nav class="rail-links" id="railLinks"></nav>
     <p class="meta" id="meta"></p>
+    <div class="foot">
+      <button type="button" id="settingsBtn" aria-label="设置">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.22-1.14.54-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.4.31.64.22l2.39-.96c.49.4 1.04.72 1.63.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.59-.22 1.14-.54 1.63-.94l2.39.96c.24.09.51 0 .64-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+        </svg>
+      </button>
+      <div class="versions">
+        <p id="minerVer">矿工程序 —</p>
+        <p id="dashVer">仪表盘 0.4.0</p>
+        <a id="dashRepo" href="https://github.com/gdkiddd/atveno-miner-dashboard" target="_blank" rel="noreferrer">github.com/gdkiddd/atveno-miner-dashboard</a>
+      </div>
+    </div>
   </aside>
   <main>
     <div class="face">
@@ -605,6 +671,25 @@
   </main>
 </div>
 <div id="burst" aria-hidden="true"></div>
+<div id="settings" class="ledger" hidden>
+  <div class="ledger-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">设置</h2>
+    <p class="ledger-note" id="settingsNote"></p>
+    <label>
+      <span id="labPoolUrl">矿池地址</span>
+      <input id="setPool" name="pool" autocomplete="off" spellcheck="false">
+    </label>
+    <label>
+      <span id="labWallet">挖矿钱包地址</span>
+      <input id="setWallet" name="wallet" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="settings-error" id="settingsError" role="alert"></p>
+    <div class="settings-actions">
+      <button type="button" id="settingsSave">保存</button>
+      <button type="button" id="settingsClose">关闭</button>
+    </div>
+  </div>
+</div>
 <div id="ledger" class="ledger" hidden>
   <div class="ledger-card" role="dialog" aria-modal="true" aria-labelledby="ledgerTitle">
     <div class="ledger-head">
@@ -641,6 +726,17 @@ const I18N = {
     disconnected: "监控连接中断，正在重连",
     start: "启动矿机",
     stop: "关闭矿机",
+    settings: "设置",
+    poolField: "矿池地址",
+    walletField: "挖矿钱包地址",
+    save: "保存",
+    settingsRunning: "矿机正在运行。保存后的地址要到下次启动才生效。",
+    settingsIdle: "保存后写入这台电脑的配置。",
+    bad_pool: "矿池地址要以 stratum+tcp:// 或 stratum+ssl:// 开头。",
+    bad_wallet: "钱包地址要是 0x 开头的 42 位地址。",
+    saved: "已保存",
+    minerVer: "矿工程序",
+    dashVer: "仪表盘",
     starting: "正在启动…",
     stopping: "正在关闭…",
     failed: "操作失败",
@@ -727,6 +823,17 @@ const I18N = {
     disconnected: "Monitor disconnected, reconnecting",
     start: "Start miner",
     stop: "Stop miner",
+    settings: "Settings",
+    poolField: "Pool address",
+    walletField: "Mining wallet",
+    save: "Save",
+    settingsRunning: "The miner is running. A saved address is used the next time it starts.",
+    settingsIdle: "Saving writes the config on this computer.",
+    bad_pool: "The pool address must start with stratum+tcp:// or stratum+ssl://.",
+    bad_wallet: "The wallet must be a 42-character 0x address.",
+    saved: "Saved",
+    minerVer: "Miner",
+    dashVer: "Dashboard",
     starting: "Starting…",
     stopping: "Stopping…",
     failed: "The action failed",
@@ -877,6 +984,12 @@ function applyChrome() {
   $("markSub").textContent = t("mark");
   $("start").textContent = t("start");
   $("stop").textContent = t("stop");
+  $("settingsBtn").setAttribute("aria-label", t("settings"));
+  $("settingsTitle").textContent = t("settings");
+  $("labPoolUrl").textContent = t("poolField");
+  $("labWallet").textContent = t("walletField");
+  $("settingsSave").textContent = t("save");
+  $("settingsClose").textContent = t("close");
   $("labSpend").textContent = t("spend");
   $("labTotal").textContent = t("total");
   $("labShares").textContent = t("shares");
@@ -1105,6 +1218,16 @@ function render(s) {
   const copy = hostCopy(s);
   $("dot").className = on ? "dot on" : "dot";
   $("runline").textContent = on ? t("running") : (s.vm_running ? t("stopped") : t(copy.off));
+  const busy = $("start").dataset.busy === "1";
+  $("start").disabled = busy || on;
+  $("start").title = on ? t("already_running") : "";
+  $("stop").disabled = busy;
+  $("minerVer").textContent = t("minerVer") + " " + (s.miner_version || "—");
+  $("dashVer").textContent = t("dashVer") + " " + (s.dashboard_version || "—");
+  if (s.dashboard_repo) {
+    $("dashRepo").href = s.dashboard_repo;
+    $("dashRepo").textContent = String(s.dashboard_repo).replace(/^https:\/\//, "");
+  }
   $("labMeters").textContent = t(copy.meters);
   const rate = fmtHps(s.hashrate_hps);
   $("rate").textContent = rate.num;
@@ -1167,6 +1290,8 @@ function setLang(next) {
 }
 
 async function act(action) {
+  if (action === "start" && last && last.miner_running) return;
+  $("start").dataset.busy = "1";
   $("start").disabled = true;
   $("stop").disabled = true;
   $("toast").textContent = action === "start" ? t("starting") : t("stopping");
@@ -1181,18 +1306,65 @@ async function act(action) {
   } catch (err) {
     $("toast").textContent = t("failed");
   } finally {
-    $("start").disabled = false;
-    $("stop").disabled = false;
+    $("start").dataset.busy = "";
+    if (last) render(last);
+  }
+}
+
+function openSettings() {
+  if (!last) return;
+  $("setPool").value = last.pool_url || "";
+  $("setWallet").value = last.wallet || "";
+  $("settingsNote").textContent = last.miner_running ? t("settingsRunning") : t("settingsIdle");
+  $("settingsError").textContent = "";
+  $("settings").hidden = false;
+  $("setPool").focus();
+}
+
+function closeSettings() {
+  $("settings").hidden = true;
+  $("settingsBtn").focus();
+}
+
+async function saveSettings() {
+  $("settingsError").textContent = "";
+  $("settingsSave").disabled = true;
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pool_url: $("setPool").value.trim(),
+        wallet: $("setWallet").value.trim(),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("settingsError").textContent = t(data.code) || t("failed");
+      return;
+    }
+    $("toast").textContent = t("saved");
+    closeSettings();
+  } catch (err) {
+    $("settingsError").textContent = t("failed");
+  } finally {
+    $("settingsSave").disabled = false;
   }
 }
 
 $("start").onclick = () => act("start");
 $("stop").onclick = () => act("stop");
+$("settingsBtn").onclick = () => openSettings();
+$("settingsClose").onclick = () => closeSettings();
+$("settingsSave").onclick = () => saveSettings();
+$("settings").onclick = (event) => { if (event.target === $("settings")) closeSettings(); };
 $("creditCard").onclick = () => openLedger();
 $("ledgerClose").onclick = () => closeLedger();
 $("ledger").onclick = (event) => { if (event.target === $("ledger")) closeLedger(); };
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("ledger").hidden) closeLedger();
+  if (event.key !== "Escape") return;
+  if (!$("ledger").hidden) closeLedger();
+  else if (!$("settings").hidden) closeSettings();
 });
 $("langZh").onclick = () => setLang("zh");
 $("langEn").onclick = () => setLang("en");

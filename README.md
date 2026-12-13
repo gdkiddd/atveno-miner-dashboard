@@ -5,13 +5,19 @@
 
 # ATVENO miner dashboard
 
-A local page for an [ATVENO](https://atveno.ai) miner on macOS or Windows. It shows hashrate, pool balance, pool blocks, and CPU, GPU, and memory. Start and stop control the miner only. The page speaks Chinese and English.
+A local page for an [ATVENO](https://atveno.ai) miner on macOS or Windows. It shows hashrate, the ATV credited to this miner, the pool's miners and hashrate, pool blocks, and CPU, GPU, and memory. Start and stop control the miner only. Start stays disabled while the miner is already running. The page speaks Chinese and English.
 
 The server listens on `127.0.0.1` only. This is a personal monitor, not an official ATVENO product.
+
+![Dashboard](docs/dashboard.png)
 
 When the pool finds a block, the ATVENO mark flies out as tokens.
 
 ![Pool block](docs/burst.png)
+
+The underlined credited total opens the ATV this miner received. Blocks credited together share one row, and the amount is their sum, not the full pool-block reward.
+
+![Credits](docs/ledger.png)
 
 ## What you need
 
@@ -41,8 +47,11 @@ Open <http://127.0.0.1:8765>.
 ## What the page does
 
 - Hashrate comes from the miner log, or from `--status-bind` when the miner was started with it.
-- Payable ATV and the 24-hour share count come from `pool_api`.
-- Pool blocks come from `blocks_api`. Five rows stay on screen; older rows sit on the list scrollbar. Each row opens that block on [Atveno Scan](https://scan.atveno.ai/). These are blocks the pool found.
+- Payable ATV and the 24-hour share count come from `pool_api`. The underlined credited total opens this miner's own credits. The pool does not publish a per-block split, so a row is the ATV added to this miner while those blocks were credited. Recording starts when this dashboard is open.
+- The pool row reads the public pool overview: online miners, online rigs, total hashrate, the 24-hour average, and ingress status. The line under it shows block height, how long ago the latest block was found, the fee, the payout scheme, and the node count. The pool does not publish its own uptime.
+- Pool blocks come from `blocks_api`. Five rows stay on screen; older rows sit on the list scrollbar. Each row opens that block on [Atveno Scan](https://scan.atveno.ai/). These are blocks the pool found, and the amount there is the full block reward.
+- The gear at the lower left saves the pool URL and the mining wallet into the local `config.json`. A miner that is already running keeps its current job until the next start. Start cannot be pressed while that miner is running.
+- The lower left also shows the miner version, this dashboard's version, and the GitHub repository.
 - The miner log is at the bottom and can be folded.
 - Stop does not shut down the Lima VM or the WSL distro.
 - The left rail links to the [Compute Pioneer application](https://atveno.ai/pioneer/apply), the explorer, the [faucet](https://faucet.atveno.ai/), the [Discord channel](https://discord.com/channels/1547500178808770580/1574413303298400407), and [Telegram](https://t.me/atveno_labs).

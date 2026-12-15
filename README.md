@@ -46,11 +46,12 @@ Open <http://127.0.0.1:8765>.
 
 ## What the page does
 
-- Hashrate comes from the miner log, or from `--status-bind` when the miner was started with it.
-- Payable ATV and the 24-hour share count come from `pool_api`. The underlined credited total opens this miner's own credits. The pool does not publish a per-block split, so a row is the ATV added to this miner while those blocks were credited. Recording starts when this dashboard is open.
+- Hashrate comes from the miner log, or from `--status-bind` when the miner was started with it. While the miner is not running the figure is left blank and shown grey, so the last line in the log is never reported as live hashrate. The chart also tracks your local 24-hour peak and 24-hour average hashrate.
+- Payable ATV and the 24-hour share count come from `pool_api`. The underlined credited total opens this miner's own credits. The pool does not publish a per-block split, so a row is the ATV added to this miner while those blocks were credited. The height column only fills in blocks the pool has already confirmed; credits that match no block show as unattributed. Recording starts when this dashboard is open.
+- The pool-block animation only plays when this miner itself is credited for a block. Blocks found by other pool miners update the list without the animation.
 - The pool row reads the public pool overview: online miners, online rigs, total hashrate, the 24-hour average, and ingress status. The line under it shows block height, how long ago the latest block was found, the fee, the payout scheme, and the node count. The pool does not publish its own uptime.
 - Pool blocks come from `blocks_api`. Five rows stay on screen; older rows sit on the list scrollbar. Each row opens that block on [Atveno Scan](https://scan.atveno.ai/). These are blocks the pool found, and the amount there is the full block reward.
-- The gear at the lower left saves the pool URL and the mining wallet into the local `config.json`. A miner that is already running keeps its current job until the next start. Start cannot be pressed while that miner is running.
+- The gear at the lower left stays pinned as you scroll or resize, and saves the pool URL, mining wallet, miner name, and thread count into the local `config.json`. While the miner is running the button reads "Save & restart" and applies the new settings by restarting it. Start cannot be pressed while that miner is running.
 - The lower left also shows the miner version, this dashboard's version, and the GitHub repository.
 - The miner log is at the bottom and can be folded.
 - Stop does not shut down the Lima VM or the WSL distro.

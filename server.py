@@ -17,9 +17,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "config.json").read_text())
+ENGINES_DIR = ROOT / "engines"
 
 
-def choose_backend():
+def default_backend():
     raw = str(CONFIG.get("backend") or "").strip().lower()
     if raw in {"lima", "wsl", "native"}:
         return raw
@@ -30,10 +31,76 @@ def choose_backend():
     return "native"
 
 
-BACKEND = choose_backend()
+def load_engines():
+    base_backend = default_backend()
+    base_bin = str(CONFIG.get("miner_bin") or "/opt/atveno/atveno-miner")
+    items = [{
+        "id": "default",
+        "name": "Default (CPU)",
+        "name_zh": "默认方案 (CPU)",
+        "backend": base_backend,
+        "miner_bin": base_bin,
+        "supports_intensity": False,
+        "intensity_min": 10,
+        "intensity_max": 100,
+    }]
+    seen = {"default"}
+    if ENGINES_DIR.is_dir():
+        for path in sorted(ENGINES_DIR.glob("*.json")):
+            try:
+                spec = json.loads(path.read_text())
+            except Exception:
+                continue
+            if not isinstance(spec, dict):
+                continue
+            eid = str(spec.get("id") or path.stem).strip()
+            ebin = str(spec.get("miner_bin") or "").strip()
+            ebackend = str(spec.get("backend") or "native").strip().lower()
+            if not eid or eid in seen or not ebin or ebackend not in {"lima", "wsl", "native"}:
+                continue
+            resolved_bin = str(Path(ebin).expanduser()) if ebackend == "native" else ebin
+            if ebackend == "native" and not Path(resolved_bin).is_file():
+                continue
+            seen.add(eid)
+            items.append({
+                "id": eid,
+                "name": str(spec.get("name") or eid),
+                "name_zh": str(spec.get("name_zh") or spec.get("name") or eid),
+                "backend": ebackend,
+                "miner_bin": resolved_bin,
+                "supports_intensity": bool(spec.get("supports_intensity", False)),
+                "intensity_min": int(spec.get("intensity_min", 10)),
+                "intensity_max": int(spec.get("intensity_max", 100)),
+            })
+    return items
+
+
+def active_engine(engine_id=None):
+    engines = load_engines()
+    wanted = str(engine_id if engine_id is not None else CONFIG.get("engine") or "default").strip()
+    for item in engines:
+        if item["id"] == wanted:
+            return item
+    return engines[0]
+
+
+def public_engines():
+    return [
+        {
+            "id": e["id"],
+            "name": e["name"],
+            "name_zh": e["name_zh"],
+            "backend": e["backend"],
+            "supports_intensity": e["supports_intensity"],
+            "intensity_min": e["intensity_min"],
+            "intensity_max": e["intensity_max"],
+        }
+        for e in load_engines()
+    ]
+
+
 LIMA_HOME = CONFIG.get("lima_home") or ""
 INSTANCE = CONFIG.get("instance") or "atveno"
-MINER_BIN = CONFIG.get("miner_bin") or "/opt/atveno/atveno-miner"
 WSL_DISTRO = CONFIG.get("wsl_distro") or "Ubuntu"
 LISTEN_HOST, LISTEN_PORT = CONFIG["listen"].split(":")
 LISTEN_PORT = int(LISTEN_PORT)
@@ -41,6 +108,7 @@ DASH_VERSION = "0.4.0"
 DASH_REPO = "https://github.com/gdkiddd/atveno-miner-dashboard"
 POOL_URL_RE = re.compile(r"^stratum\+(?:tcp|ssl)://[A-Za-z0-9._:-]+(?::\d+)?(?:/[^\s]*)?$")
 WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+WORKER_RE = re.compile(r"^[A-Za-z0-9._-]{1,48}$")
 
 GUEST_PY = r"""
 import json, os, urllib.request
@@ -118,15 +186,21 @@ STATE = {
     "dashboard_version": DASH_VERSION,
     "dashboard_repo": DASH_REPO,
     "threads": CONFIG["threads"],
+    "intensity": int(CONFIG.get("intensity", 100)),
+    "cpu_cores": os.cpu_count() or 10,
     "pool": None,
     "pool_error": None,
     "host": {},
     "guest": {},
     "log_lines": [],
     "history": [],
+    "hashrate_24h": {"max_hps": None, "avg_hps": None, "samples": 0},
     "action": None,
 }
 HISTORY = []
+HASHRATE_24H_PATH = ROOT / "hashrate-24h.json"
+HASHRATE_24H = None
+HASHRATE_24H_SAVED_AT = 0.0
 POOL_CACHE = {"at": 0, "data": None, "error": None}
 NETWORK_CACHE = {"at": 0, "data": None, "error": None}
 SITE_CACHE = {"at": 0, "data": None}
@@ -151,10 +225,11 @@ def lima(args, timeout=25):
     )
 
 
-def shell_script(script, timeout=20):
-    if BACKEND == "lima":
+def shell_script(script, timeout=20, eng=None):
+    backend = (eng or active_engine())["backend"]
+    if backend == "lima":
         return lima(["shell", INSTANCE, "--", "bash", "-lc", script], timeout=timeout)
-    if BACKEND == "wsl":
+    if backend == "wsl":
         return subprocess.run(
             ["wsl.exe", "-d", WSL_DISTRO, "--", "bash", "-lc", script],
             capture_output=True,
@@ -164,12 +239,13 @@ def shell_script(script, timeout=20):
     raise RuntimeError("native")
 
 
-def vm_status():
-    if BACKEND == "native":
+def vm_status(eng=None):
+    backend = (eng or active_engine())["backend"]
+    if backend == "native":
         return "Running"
-    if BACKEND == "wsl":
+    if backend == "wsl":
         try:
-            result = shell_script("echo OK", timeout=12)
+            result = shell_script("echo OK", timeout=12, eng=eng)
         except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
             return f"error:{exc}"
         if result.returncode == 0 and "OK" in (result.stdout or ""):
@@ -218,8 +294,9 @@ def parse_log(text):
         if up:
             uptime = up.group(1)
         row = re.search(
-            r"cpu\s+([0-9.]+)\s+([kMGT]?)H/s\s+.*?(\d+)\s*/\s*(\d+)\s*/\s*(\d+)",
+            r"(?:cpu|gpu)\s+([0-9.]+)\s+([kMGT]?)H/s\s+.*?(\d+)\s*/\s*(\d+)\s*/\s*(\d+)",
             line,
+            re.IGNORECASE,
         )
         if row:
             scale = unit_scale[row.group(2).lower()]
@@ -452,7 +529,11 @@ def sync_reward_ledger(pool, raw_items):
         return list(ledger["rows"])
     credited = []
     for item in raw_items:
-        if not isinstance(item, dict) or item.get("accounting_state") != "Credited":
+        if not isinstance(item, dict):
+            continue
+        # 池的块列表没有 accounting_state 字段，只用 status 判定结算阶段。
+        state = item.get("status")
+        if state not in ("Confirmed", "Credited"):
             continue
         height = item.get("block_number")
         if isinstance(height, int):
@@ -477,7 +558,7 @@ def sync_reward_ledger(pool, raw_items):
             ledger["rows"].insert(0, {
                 "heights": heights,
                 "found_at": fresh[0].get("found_at"),
-                "credited_at": fresh[-1].get("credited_at"),
+                "credited_at": fresh[-1].get("credited_at") or fresh[-1].get("found_at"),
                 "amount_atv": wei_atv(delta, places=8),
             })
             del ledger["rows"][100:]
@@ -544,8 +625,84 @@ def publish():
             CLIENTS.remove(client)
 
 
+def load_hashrate_24h():
+    global HASHRATE_24H
+    if HASHRATE_24H is not None:
+        return HASHRATE_24H
+    rows = []
+    if HASHRATE_24H_PATH.is_file():
+        try:
+            data = json.loads(HASHRATE_24H_PATH.read_text())
+            if isinstance(data, list):
+                for item in data:
+                    if isinstance(item, dict) and item.get("t") and item.get("n"):
+                        rows.append({
+                            "t": int(item["t"]),
+                            "max": float(item.get("max", 0)),
+                            "sum": float(item.get("sum", 0)),
+                            "n": int(item.get("n", 0)),
+                        })
+        except Exception:
+            rows = []
+    HASHRATE_24H = rows
+    return HASHRATE_24H
+
+
+def save_hashrate_24h(rows):
+    global HASHRATE_24H_SAVED_AT
+    try:
+        tmp = HASHRATE_24H_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(rows, separators=(",", ":")))
+        tmp.replace(HASHRATE_24H_PATH)
+        HASHRATE_24H_SAVED_AT = time.time()
+    except OSError:
+        pass
+
+
+def record_hashrate_24h(hashrate):
+    now = int(time.time())
+    cutoff = now - 86400
+    rows = load_hashrate_24h()
+    changed = False
+    if rows and rows[0]["t"] < cutoff:
+        rows[:] = [r for r in rows if r["t"] >= cutoff]
+        changed = True
+    if hashrate is not None and hashrate > 0:
+        bucket = (now // 60) * 60
+        if rows and rows[-1]["t"] == bucket:
+            cur = rows[-1]
+            if hashrate > cur["max"]:
+                cur["max"] = float(hashrate)
+            cur["sum"] += float(hashrate)
+            cur["n"] += 1
+        else:
+            rows.append({
+                "t": bucket,
+                "max": float(hashrate),
+                "sum": float(hashrate),
+                "n": 1,
+            })
+        changed = True
+    if changed and (time.time() - HASHRATE_24H_SAVED_AT >= 30.0 or len(rows) <= 2):
+        save_hashrate_24h(rows)
+    if not rows:
+        return {"max_hps": None, "avg_hps": None, "samples": 0}
+    total_n = sum(r["n"] for r in rows)
+    if total_n <= 0:
+        return {"max_hps": None, "avg_hps": None, "samples": 0}
+    max_hps = max(r["max"] for r in rows)
+    avg_hps = sum(r["sum"] for r in rows) / total_n
+    return {
+        "max_hps": round(max_hps),
+        "avg_hps": round(avg_hps),
+        "samples": total_n,
+    }
+
+
 def collect_once():
-    vm = vm_status()
+    eng = active_engine()
+    backend = eng["backend"]
+    vm = vm_status(eng)
     host = host_stats()
     gpu = gpu_stats()
     pool, pool_error = fetch_pool()
@@ -554,9 +711,9 @@ def collect_once():
     rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
     guest = None
     error = None
-    if BACKEND == "native":
+    if backend == "native":
         try:
-            guest = native_snapshot()
+            guest = native_snapshot(eng)
         except Exception as exc:
             error = str(exc)
     elif vm == "Running":
@@ -585,6 +742,14 @@ def collect_once():
         if metric_rej is not None:
             rejected = int(metric_rej)
 
+    # 矿机没在跑时日志里还是停机前的最后一帧算力，不能当成实时值。
+    if not running:
+        hashrate = None
+        source = None
+        uptime = None
+
+    params = runtime_params(eng)
+
     global MINER_VERSION
     if guest:
         info = (guest.get("status") or {}).get("build_info") if isinstance(guest.get("status"), dict) else None
@@ -594,6 +759,10 @@ def collect_once():
     if hashrate is not None:
         HISTORY.append({"t": int(time.time()), "hps": round(hashrate)})
         del HISTORY[:-180]
+    elif not running and HISTORY:
+        HISTORY.append({"t": int(time.time()), "hps": 0})
+        del HISTORY[:-180]
+    stats_24h = record_hashrate_24h(hashrate)
 
     pool_view = None
     if pool:
@@ -630,7 +799,10 @@ def collect_once():
                 "miner_running": running,
                 "vm_running": vm == "Running",
                 "vm_status": vm,
-                "backend": BACKEND,
+                "backend": backend,
+                "engine": eng["id"],
+                "engines": public_engines(),
+                "supports_intensity": bool(eng.get("supports_intensity")),
                 "error": error,
                 "hashrate_hps": None if hashrate is None else round(hashrate),
                 "hashrate_source": source,
@@ -640,6 +812,13 @@ def collect_once():
                 "uptime": uptime,
                 "pool_url": CONFIG["pool_url"],
                 "wallet": CONFIG["wallet"],
+                "worker": CONFIG["worker"],
+                "threads": params["threads"],
+                "intensity": params["intensity"],
+                "threads_config": params["threads_config"],
+                "intensity_config": params["intensity_config"],
+                "params_source": params["params_source"],
+                "core_count": params["cores"],
                 "miner_version": MINER_VERSION,
                 "dashboard_version": DASH_VERSION,
                 "dashboard_repo": DASH_REPO,
@@ -654,6 +833,7 @@ def collect_once():
                 "guest": guest_view,
                 "log_lines": log_lines,
                 "history": list(HISTORY),
+                "hashrate_24h": stats_24h,
             }
         )
         publish()
@@ -679,8 +859,9 @@ def loop():
         time.sleep(max(0.2, 1.2 - (time.time() - started)))
 
 
-def miner_name():
-    return Path(MINER_BIN).name or "atveno-miner"
+def miner_name(eng=None):
+    target_bin = (eng or active_engine())["miner_bin"]
+    return Path(target_bin).name or "atveno-miner"
 
 
 def log_dir():
@@ -688,24 +869,100 @@ def log_dir():
     return Path(raw).expanduser() if raw else Path.home() / "atveno"
 
 
-def native_running():
+def native_running(eng=None):
     import psutil
 
-    wanted = {miner_name().lower(), miner_name().lower() + ".exe"}
+    eng = eng or active_engine()
+    target_bin = eng["miner_bin"]
+    wanted = {miner_name(eng).lower(), miner_name(eng).lower() + ".exe"}
     target = ""
     try:
-        target = str(Path(MINER_BIN).resolve()).lower()
+        target = str(Path(target_bin).resolve()).lower()
     except OSError:
         target = ""
-    for proc in psutil.process_iter(["name", "exe"]):
-        name = (proc.info.get("name") or "").lower()
-        exe = (proc.info.get("exe") or "").lower()
+    me = os.getpid()
+    for proc in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
+        try:
+            info = proc.info
+        except Exception:
+            # 进程在枚举后立刻退出时 psutil 会抛错，跳过即可。
+            continue
+        if info.get("pid") == me:
+            continue
+        name = (info.get("name") or "").lower()
+        exe = (info.get("exe") or "").lower()
         if (target and exe == target) or name in wanted:
             return proc
+        for arg in info.get("cmdline") or []:
+            low = str(arg).lower()
+            if (target and low == target) or Path(low).name in wanted:
+                return proc
     return None
 
 
-def native_snapshot():
+def runtime_params(eng=None):
+    """矿机进程真正在用的 --cpu / --intensity，拿不到就回落配置值。
+
+    配置可能被手改过而进程还是旧参数（例如终端里手动带 --cpu 4 启动），
+    面板要显示实际生效的那一份。
+    """
+    eng = eng or active_engine()
+    cfg_threads = int(CONFIG.get("threads", 0) or 0)
+    cfg_intensity = int(CONFIG.get("intensity", 100) or 100) if eng.get("supports_intensity") else None
+    view = {
+        "threads": cfg_threads,
+        "intensity": cfg_intensity,
+        "threads_config": cfg_threads,
+        "intensity_config": cfg_intensity,
+        "params_source": "config",
+        "cores": os.cpu_count() or 0,
+    }
+    proc = None
+    if eng["backend"] == "native":
+        try:
+            proc = native_running(eng)
+        except Exception:
+            proc = None
+    if proc is None:
+        return view
+    try:
+        argv = proc.cmdline()
+    except Exception:
+        argv = (getattr(proc, "info", {}) or {}).get("cmdline") or []
+    flags = {}
+    key = None
+    for token in argv:
+        text = str(token).strip()
+        if text.startswith("--"):
+            if "=" in text:
+                name, value = text.split("=", 1)
+                flags[name.lower()] = value
+                key = None
+            else:
+                key = text.lower()
+        elif key:
+            flags[key] = text
+            key = None
+
+    def pick(name):
+        try:
+            return int(str(flags.get(name)).strip())
+        except (TypeError, ValueError):
+            return None
+
+    threads = pick("--cpu")
+    intensity = pick("--intensity") if eng.get("supports_intensity") else None
+    if threads is not None:
+        view["threads"] = threads
+        view["params_source"] = "process"
+    if intensity is not None:
+        view["intensity"] = intensity
+        view["params_source"] = "process"
+    return view
+
+
+def native_snapshot(eng=None):
+    eng = eng or active_engine()
     status = metrics = None
     base = "http://" + CONFIG["status_bind"]
     try:
@@ -723,92 +980,162 @@ def native_snapshot():
     if path.is_file():
         data = path.read_bytes()
         tail = data[-16000:].decode("utf-8", "replace")
-    return {"running": native_running() is not None, "log": tail, "status": status, "metrics": metrics}
+    try:
+        running = native_running(eng) is not None
+    except Exception:
+        # 进程枚举失败时退回到矿机自己的状态端口。
+        running = status is not None
+    return {"running": running, "log": tail, "status": status, "metrics": metrics}
 
 
-def start_native():
-    if native_running():
+def start_native(eng=None):
+    eng = eng or active_engine()
+    if native_running(eng):
         return "already_running"
     folder = log_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    log_file = open(folder / "miner.log", "ab")
     command = [
-        MINER_BIN,
+        eng["miner_bin"],
         "--pool-url", CONFIG["pool_url"],
         "--pool-login", CONFIG["login"],
         "--cpu", str(int(CONFIG["threads"])),
         "--status-bind", CONFIG["status_bind"],
     ]
-    kwargs = {"stdout": log_file, "stderr": subprocess.STDOUT, "cwd": str(folder), "stdin": subprocess.DEVNULL}
-    if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
-    else:
-        kwargs["start_new_session"] = True
-    subprocess.Popen(command, **kwargs)
+    if eng.get("supports_intensity") and CONFIG.get("intensity") is not None:
+        command.extend(["--intensity", str(int(CONFIG["intensity"]))])
+    with open(folder / "miner.log", "ab") as log_file:
+        kwargs = {"stdout": log_file, "stderr": subprocess.STDOUT, "cwd": str(folder), "stdin": subprocess.DEVNULL}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen(command, **kwargs)
     return "started"
 
 
-def stop_native():
-    proc = native_running()
+def stop_native(eng=None):
+    proc = native_running(eng)
     if not proc:
         return "not_running"
     proc.terminate()
+    try:
+        proc.wait(timeout=3)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
     return "stopped"
 
 
-def start_guest():
-    status = vm_status()
-    if BACKEND == "lima" and status != "Running":
+def start_guest(eng=None):
+    eng = eng or active_engine()
+    status = vm_status(eng)
+    if eng["backend"] == "lima" and status != "Running":
         lima(["start", INSTANCE], timeout=180)
-        status = vm_status()
+        status = vm_status(eng)
     if status != "Running":
         return "vm_off"
-    name = shlex.quote(miner_name())
-    probe = shell_script(f"pgrep -x {name} >/dev/null && echo RUNNING || echo STOPPED", timeout=15)
+    name = shlex.quote(miner_name(eng))
+    probe = shell_script(f"pgrep -x {name} >/dev/null && echo RUNNING || echo STOPPED", timeout=15, eng=eng)
     if "RUNNING" in probe.stdout:
         return "already_running"
     command = (
         'mkdir -p "$HOME/atveno" && cd "$HOME/atveno" && '
-        f"nohup {shlex.quote(MINER_BIN)} "
+        f"nohup {shlex.quote(eng['miner_bin'])} "
         f"--pool-url {shlex.quote(CONFIG['pool_url'])} "
         f"--pool-login {shlex.quote(CONFIG['login'])} "
         f"--cpu {int(CONFIG['threads'])} "
         f"--status-bind {shlex.quote(CONFIG['status_bind'])} "
         "> miner.log 2>&1 & echo STARTED"
     )
-    result = shell_script(command, timeout=20)
+    result = shell_script(command, timeout=20, eng=eng)
     if result.returncode != 0 or "STARTED" not in result.stdout:
         raise RuntimeError((result.stderr or result.stdout or "start_failed").strip())
     return "started"
 
 
-def stop_guest():
-    if vm_status() != "Running":
+def stop_guest(eng=None):
+    eng = eng or active_engine()
+    if vm_status(eng) != "Running":
         return "vm_off"
-    name = shlex.quote(miner_name())
+    name = shlex.quote(miner_name(eng))
     result = shell_script(
         f"if pgrep -x {name} >/dev/null; then pkill -x {name}; echo KILLED; else echo STOPPED; fi",
         timeout=15,
+        eng=eng,
     )
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or "stop_failed").strip())
     return "stopped" if "KILLED" in result.stdout else "not_running"
 
 
-def apply_settings(pool_url, wallet):
+def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, engine=None):
     pool_url = str(pool_url or "").strip()
     wallet = str(wallet or "").strip()
     if not POOL_URL_RE.fullmatch(pool_url):
         return "bad_pool"
     if not WALLET_RE.fullmatch(wallet):
         return "bad_wallet"
-    if pool_url == CONFIG.get("pool_url") and wallet == CONFIG.get("wallet"):
+    new_worker = str(CONFIG.get("worker") or "worker").strip()
+    if worker is not None:
+        cand_worker = str(worker).strip()
+        if not WORKER_RE.fullmatch(cand_worker):
+            return "bad_worker"
+        new_worker = cand_worker
+    engines = load_engines()
+    valid_ids = {e["id"]: e for e in engines}
+    cur_engine = active_engine()["id"]
+    new_engine = cur_engine
+    if engine is not None and str(engine).strip() != "":
+        cand_engine = str(engine).strip()
+        if cand_engine not in valid_ids:
+            return "bad_engine"
+        new_engine = cand_engine
+    target_eng = valid_ids[new_engine]
+    max_cores = max(16, os.cpu_count() or 16)
+    new_threads = int(CONFIG.get("threads", 0))
+    if threads is not None and str(threads).strip() != "":
+        try:
+            new_threads = int(threads)
+        except (TypeError, ValueError):
+            return "bad_threads"
+        if new_threads < 0 or new_threads > max_cores:
+            return "bad_threads"
+    new_intensity = CONFIG.get("intensity")
+    if target_eng.get("supports_intensity"):
+        base_int = int(new_intensity if new_intensity is not None else 100)
+        if intensity is not None and str(intensity).strip() != "":
+            try:
+                base_int = int(intensity)
+            except (TypeError, ValueError):
+                return "bad_intensity"
+            lo = int(target_eng.get("intensity_min", 10))
+            hi = int(target_eng.get("intensity_max", 100))
+            if base_int < lo or base_int > hi:
+                return "bad_intensity"
+        new_intensity = base_int
+    if (
+        pool_url == CONFIG.get("pool_url")
+        and wallet == CONFIG.get("wallet")
+        and new_worker == str(CONFIG.get("worker") or "worker")
+        and new_engine == str(CONFIG.get("engine") or "default")
+        and new_threads == int(CONFIG.get("threads", 0))
+        and (not target_eng.get("supports_intensity") or new_intensity == CONFIG.get("intensity"))
+    ):
         return "saved"
     previous = CONFIG.get("wallet")
     CONFIG["pool_url"] = pool_url
     CONFIG["wallet"] = wallet
-    worker = str(CONFIG.get("worker") or "worker")
-    CONFIG["login"] = f"{wallet}.{worker}"
+    CONFIG["worker"] = new_worker
+    CONFIG["threads"] = new_threads
+    if len(engines) > 1 or new_engine != "default":
+        CONFIG["engine"] = new_engine
+    else:
+        CONFIG.pop("engine", None)
+    if target_eng.get("supports_intensity") and new_intensity is not None:
+        CONFIG["intensity"] = int(new_intensity)
+    CONFIG["login"] = f"{wallet}.{new_worker}"
     api = str(CONFIG.get("pool_api") or "")
     CONFIG["pool_api"] = re.sub(r"/address/0x[0-9a-fA-F]{40}", "/address/" + wallet, api, count=1)
     target = ROOT / "config.json"
@@ -829,16 +1156,18 @@ def apply_settings(pool_url, wallet):
     return "saved"
 
 
-def start_miner():
-    if BACKEND == "native":
-        return start_native()
-    return start_guest()
+def start_miner(eng=None):
+    eng = eng or active_engine()
+    if eng["backend"] == "native":
+        return start_native(eng)
+    return start_guest(eng)
 
 
-def stop_miner():
-    if BACKEND == "native":
-        return stop_native()
-    return stop_guest()
+def stop_miner(eng=None):
+    eng = eng or active_engine()
+    if eng["backend"] == "native":
+        return stop_native(eng)
+    return stop_guest(eng)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -908,12 +1237,32 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "请求不是 JSON"})
             return
         if path == "/api/settings":
-            code = apply_settings(payload.get("pool_url"), payload.get("wallet"))
+            prev_eng = active_engine()
+            code = apply_settings(
+                payload.get("pool_url"),
+                payload.get("wallet"),
+                payload.get("threads"),
+                payload.get("intensity"),
+                payload.get("worker"),
+                payload.get("engine"),
+            )
             if code != "saved":
                 self._json(400, {"ok": False, "code": code})
                 return
+            restarted = False
+            if payload.get("restart"):
+                try:
+                    was_running = bool(native_running(prev_eng)) if prev_eng["backend"] == "native" else bool(STATE.get("miner_running"))
+                    if was_running:
+                        stop_miner(prev_eng)
+                        time.sleep(0.3)
+                        start_miner(active_engine())
+                        restarted = True
+                except Exception as exc:
+                    self._json(500, {"ok": False, "code": "restart_failed", "error": str(exc)})
+                    return
             threading.Thread(target=collect_once, daemon=True).start()
-            self._json(200, {"ok": True, "code": code})
+            self._json(200, {"ok": True, "code": "saved_restarted" if restarted else code})
             return
         if path != "/api/miner":
             self._json(404, {"error": "没有这个地址"})

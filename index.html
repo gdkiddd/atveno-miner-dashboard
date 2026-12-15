@@ -85,9 +85,14 @@
 
   /* ── Sidebar ── */
   aside {
-    position: relative;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    max-height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: linear-gradient(180deg, rgba(18, 27, 36, 0.96) 0%, rgba(14, 21, 29, 0.98) 100%);
-    padding: 26px 22px 24px;
+    padding: 26px 22px 0;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -401,12 +406,17 @@
   }
 
   .foot {
-    margin-top: auto;
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin: auto -22px 0;
     display: flex;
     align-items: flex-end;
     gap: 12px;
-    padding-top: 14px;
+    padding: 14px 22px 20px;
     border-top: 1px solid var(--line-soft);
+    background: linear-gradient(180deg, rgba(14, 21, 29, 0.86) 0%, rgba(14, 21, 29, 0.99) 28%);
+    backdrop-filter: blur(8px);
   }
   #settingsBtn {
     width: 40px;
@@ -531,6 +541,12 @@
     font-weight: 560;
     color: var(--mute);
   }
+  body[data-running="0"] .rate strong {
+    color: var(--dim);
+    text-shadow: none;
+  }
+  body[data-running="0"] .rate em { color: var(--dim); }
+  body[data-running="0"] svg.spark { opacity: 0.45; }
   .live-badge {
     display: inline-flex;
     align-items: center;
@@ -591,6 +607,33 @@
     position: relative;
     margin-top: 10px;
   }
+  .spark-stats {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-bottom: 6px;
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .spark-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(246, 241, 231, 0.035);
+    border: 1px solid var(--line-soft);
+  }
+  .spark-stat b {
+    color: var(--ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .spark-stat.peak b { color: var(--filament); }
+  .spark-stat.avg b { color: var(--sea); }
   svg.spark {
     position: relative;
     width: 100%;
@@ -894,6 +937,39 @@
     background: linear-gradient(90deg, #d88f6a 0%, var(--stop) 100%);
   }
   .meter.gpu { grid-column: 1 / -1; }
+  .meter .spec {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: -2px;
+    font-size: 11.5px;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .meter .spec b {
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-weight: 620;
+    color: var(--mute);
+  }
+  .meter .spec button {
+    margin-left: auto;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line-soft);
+    background: transparent;
+    color: var(--dim);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+  }
+  .meter .spec button:hover {
+    color: var(--filament);
+    border-color: rgba(232, 184, 74, 0.45);
+    background: var(--filament-soft);
+  }
   .meter.gpu .track i {
     background: linear-gradient(90deg, #c9942d 0%, var(--filament-bright) 100%);
   }
@@ -1229,7 +1305,8 @@
     align-items: center;
     gap: 6px;
   }
-  .settings-card input {
+  .settings-card input,
+  .settings-card select {
     display: block;
     width: 100%;
     margin-top: 7px;
@@ -1241,10 +1318,66 @@
     font: 13.5px/1.4 "Spline Sans Mono", ui-monospace, monospace;
     transition: border-color 180ms ease, box-shadow 180ms ease;
   }
-  .settings-card input:focus {
+  .settings-card select { font-family: inherit; cursor: pointer; }
+  .settings-card input:focus,
+  .settings-card select:focus {
     border-color: var(--filament);
     box-shadow: 0 0 0 3px rgba(232, 184, 74, 0.14);
     outline: none;
+  }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .settings-grid.single { grid-template-columns: 1fr; }
+  .settings-grid label { margin-top: 0; }
+  .range-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .range-head input[type="range"] {
+    flex: 1;
+    margin-top: 0;
+  }
+  .settings-grid .range-head { min-height: 40px; }
+  .range-val {
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--filament);
+  }
+  .settings-card input[type="range"] {
+    padding: 0;
+    height: 6px;
+    margin-top: 10px;
+    border: none;
+    border-radius: 999px;
+    background: var(--line);
+    accent-color: var(--filament);
+    cursor: pointer;
+  }
+  .settings-card input[type="range"]:focus {
+    box-shadow: none;
+  }
+  .settings-hint {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+  #settingsSaveRestart {
+    background: var(--filament-soft);
+    color: var(--filament);
+    border-color: rgba(232, 184, 74, 0.45);
+    font-weight: 600;
+  }
+  #settingsSaveRestart:hover {
+    background: rgba(232, 184, 74, 0.22);
+    border-color: var(--filament);
   }
   .settings-error { min-height: 1.3em; margin: 10px 0 0; color: var(--stop); font-size: 13.5px; }
   .settings-actions { display: flex; gap: 10px; margin-top: 12px; }
@@ -1271,6 +1404,10 @@
     color: var(--filament-deep);
     border-color: transparent;
     font-weight: 700;
+  }
+  #settingsSave[data-restart="1"] {
+    background: linear-gradient(180deg, #f6d27a 0%, #e8b84a 100%);
+    box-shadow: 0 0 0 1px rgba(232, 184, 74, 0.35);
   }
   #settingsSave:hover {
     background: linear-gradient(180deg, #f4cc6c 0%, #e6b344 100%);
@@ -1307,6 +1444,7 @@
   }
   .ledger a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .ledger .empty { color: var(--dim); }
+  .ledger .miss { color: var(--dim); }
 
   /* ── Responsive ── */
   @media (max-width: 1080px) {
@@ -1314,8 +1452,29 @@
   }
   @media (max-width: 980px) {
     .shell { grid-template-columns: 1fr; }
-    aside { border-right: 0; border-bottom: 1px solid var(--line); }
-    main { padding: 20px 18px 36px; }
+    aside {
+      position: static;
+      height: auto;
+      max-height: none;
+      overflow: visible;
+      padding-bottom: 20px;
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .foot {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      margin: 0;
+      padding: 10px 16px;
+      border-top: 1px solid var(--line);
+      background: rgba(14, 21, 29, 0.96);
+      backdrop-filter: blur(10px);
+      align-items: center;
+    }
+    main { padding: 20px 18px 104px; }
     .figures { grid-template-columns: 1fr 1fr; }
     .meters { grid-template-columns: 1fr 1fr; }
     .poolstats { grid-template-columns: 1fr 1fr; }
@@ -1410,6 +1569,10 @@
           <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
           <span id="liveBadgeText">STANDBY</span>
         </div>
+      </div>
+      <div class="spark-stats" id="sparkStats">
+        <span class="spark-stat peak"><span id="labPeak24h">24h 最高</span><b id="sparkPeak24h">—</b></span>
+        <span class="spark-stat avg"><span id="labAvg24h">24h 平均</span><b id="sparkAvg24h">—</b></span>
       </div>
       <div class="spark-wrap" id="sparkWrap">
         <svg class="spark" id="spark" viewBox="0 0 600 98" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -1558,6 +1721,41 @@
       </span>
       <input id="setWallet" name="wallet" autocomplete="off" spellcheck="false">
     </label>
+    <label>
+      <span class="field-label">
+        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>
+        <span id="labWorker">矿机名称</span>
+      </span>
+      <input id="setWorker" name="worker" maxlength="48" autocomplete="off" spellcheck="false">
+    </label>
+    <label id="engineFieldWrap" hidden>
+      <span class="field-label">
+        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span id="labEngine">挖矿引擎</span>
+      </span>
+      <select id="setEngine" name="engine"></select>
+    </label>
+    <div class="settings-grid single" id="settingsParamGrid">
+      <label>
+        <span class="field-label">
+          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+          <span id="labThreads">线程数</span>
+        </span>
+        <input id="setThreads" name="threads" type="number" min="0" step="1" inputmode="numeric" autocomplete="off">
+        <p class="settings-hint" id="hintThreads"></p>
+      </label>
+      <label id="intensityFieldWrap" hidden>
+        <span class="field-label">
+          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 1 9 9"/><path d="M12 7a5 5 0 0 1 5 5"/><path d="M12 11a1 1 0 0 1 1 1"/><path d="M12 12l-4 6"/></svg>
+          <span id="labIntensity">强度</span>
+        </span>
+        <div class="range-head">
+          <input id="setIntensity" name="intensity" type="range" min="10" max="100" step="1" value="100">
+          <b class="range-val" id="setIntensityVal">100</b>
+        </div>
+        <p class="settings-hint" id="hintIntensity"></p>
+      </label>
+    </div>
     <p class="settings-error" id="settingsError" role="alert"></p>
     <div class="settings-actions">
       <button type="button" id="settingsSave">保存</button>
@@ -1611,11 +1809,33 @@ const I18N = {
     settings: "设置",
     poolField: "矿池地址",
     walletField: "挖矿钱包地址",
+    workerField: "矿机名称",
+    engineField: "挖矿引擎",
+    peak24h: "24h 最高",
+    avg24h: "24h 平均",
     save: "保存",
-    settingsRunning: "矿机正在运行。保存后的地址要到下次启动才生效。",
+    saveRestart: "保存并重启",
+    settingsRunning: "矿机正在运行。保存后自动重启，地址和参数立即生效。",
     settingsIdle: "保存后写入这台电脑的配置。",
+    settingsLive: "矿机正在运行，当前实际 {t} 线程 / 强度 {i}。",
+    settingsLiveCpu: "矿机正在运行，当前实际 {t} 线程。",
+    settingsLiveDiff: "配置值与实际不同，保存会按上面的值重启。",
+    threadsField: "线程数",
+    intensityField: "强度",
+    threadsHint: "0 表示自动，最多 {n} 个线程。",
+    intensityHint: "10–100，越高占用越多、算力越高。",
+    gpuLiveParams: "运行参数",
+    gpuLaunchParams: "启动参数",
+    configLabel: "配置",
+    tune: "调整",
+    intensity: "强度",
+    bad_threads: "线程数要在 0 到 CPU 核心数之间。",
+    bad_intensity: "强度要在 10 到 100 之间。",
+    bad_engine: "所选引擎不可用。",
+    savedRestarted: "已保存并重启矿机",
     bad_pool: "矿池地址要以 stratum+tcp:// 或 stratum+ssl:// 开头。",
     bad_wallet: "钱包地址要是 0x 开头的 42 位地址。",
+    bad_worker: "矿机名支持 1–48 位字母、数字、点、下划线或连字符。",
     saved: "已保存",
     minerVer: "矿工程序",
     dashVer: "仪表盘",
@@ -1659,6 +1879,7 @@ const I18N = {
     colTime: "时间",
     colHeight: "区块高度",
     colAmount: "数量",
+    unattributed: "未归属",
     ledgerEmpty: "还没有新的入账。矿池不公开更早每一块分到这台矿机的数量，从这次打开监控开始记。",
     ledgerNote: "数量是记到这台矿机的 ATV。同一时间入账的多块会合成一行，数量是合计，不是矿池整块奖励。",
     shares: "24 小时有效份额",
@@ -1714,11 +1935,33 @@ const I18N = {
     settings: "Settings",
     poolField: "Pool address",
     walletField: "Mining wallet",
+    workerField: "Miner name",
+    engineField: "Mining engine",
+    peak24h: "24h peak",
+    avg24h: "24h avg",
     save: "Save",
-    settingsRunning: "The miner is running. A saved address is used the next time it starts.",
+    saveRestart: "Save & restart",
+    settingsRunning: "The miner is running. Saving restarts it and applies the new address and parameters.",
     settingsIdle: "Saving writes the config on this computer.",
+    settingsLive: "The miner is running with {t} threads / intensity {i}.",
+    settingsLiveCpu: "The miner is running with {t} threads.",
+    settingsLiveDiff: "The running values differ from the config; saving restarts with the values above.",
+    threadsField: "Threads",
+    intensityField: "Intensity",
+    threadsHint: "0 means auto, up to {n} threads.",
+    intensityHint: "10–100. Higher means more load and more hashrate.",
+    gpuLiveParams: "Live params",
+    gpuLaunchParams: "Launch params",
+    configLabel: "config",
+    tune: "Tune",
+    intensity: "intensity",
+    bad_threads: "Threads must be between 0 and the CPU core count.",
+    bad_intensity: "Intensity must be between 10 and 100.",
+    bad_engine: "Selected engine is unavailable.",
+    savedRestarted: "Saved, miner restarted",
     bad_pool: "The pool address must start with stratum+tcp:// or stratum+ssl://.",
     bad_wallet: "The wallet must be a 42-character 0x address.",
+    bad_worker: "Miner name must be 1–48 characters (letters, digits, ., _, -).",
     saved: "Saved",
     minerVer: "Miner",
     dashVer: "Dashboard",
@@ -1762,6 +2005,7 @@ const I18N = {
     colTime: "Time",
     colHeight: "Height",
     colAmount: "Amount",
+    unattributed: "Unattributed",
     ledgerEmpty: "No new credit yet. The pool does not publish earlier per-block splits for this miner. Recording starts with this monitor.",
     ledgerNote: "Amount is the ATV credited to this miner. Blocks credited together share one row, and the amount is their sum, not the full pool reward.",
     shares: "Valid shares, 24h",
@@ -1851,6 +2095,8 @@ let lang = localStorage.getItem("atveno-lang") === "en" ? "en" : "zh";
 let last = null;
 let linkDown = false;
 let blockSeeded = false;
+let creditSeeded = false;
+let creditKey = null;
 let prevRateText = null;
 let sparkSeries = [];
 let actionError = null;
@@ -1933,7 +2179,14 @@ function applyChrome() {
   $("settingsTitle").textContent = t("settings");
   $("labPoolUrl").textContent = t("poolField");
   $("labWallet").textContent = t("walletField");
-  $("settingsSave").textContent = t("save");
+  $("labWorker").textContent = t("workerField");
+  $("labEngine").textContent = t("engineField");
+  $("labThreads").textContent = t("threadsField");
+  $("labIntensity").textContent = t("intensityField");
+  $("labPeak24h").textContent = t("peak24h");
+  $("labAvg24h").textContent = t("avg24h");
+  paramHints();
+  applySaveLabel();
   $("settingsClose").textContent = t("close");
   $("labSpend").textContent = t("spend");
   $("labTotal").textContent = t("total");
@@ -1962,7 +2215,7 @@ function applyChrome() {
   else if (!last) $("runline").textContent = t("connecting");
 }
 
-function bar(name, percent, extra, cls, iconKey) {
+function bar(name, percent, extra, cls, iconKey, spec) {
   const p = percent == null ? 0 : Math.max(0, Math.min(100, Number(percent)));
   const label = percent == null ? t("unread") : percent + "%";
   const tail = extra ? " · " + extra : "";
@@ -1971,14 +2224,44 @@ function bar(name, percent, extra, cls, iconKey) {
   return '<div class="meter ' + (cls || "") + high + '">' +
     '<span class="name">' + ico + "<span>" + esc(name) + "</span></span>" +
     '<span class="val">' + esc(label + tail) + "</span>" +
-    '<div class="track"><i style="width:' + p + '%"></i></div></div>';
+    '<div class="track"><i style="width:' + p + '%"></i></div>' +
+    (spec ? '<div class="spec">' + spec + "</div>" : "") +
+    "</div>";
 }
 
-function drawSpark(history) {
+function renderGpuSpec(s) {
+  const live = !!s.miner_running;
+  const threads = s.threads;
+  const hasInt = !!s.supports_intensity;
+  const intensity = hasInt ? s.intensity : null;
+  if (threads == null && intensity == null) return "";
+  const bits = ["<span>" + esc(live ? t("gpuLiveParams") : t("gpuLaunchParams")) + "</span>"];
+  if (threads != null) bits.push("<span>" + esc(t("threads")) + " <b>" + esc(String(threads)) + "</b></span>");
+  if (intensity != null) bits.push("<span>" + esc(t("intensity")) + " <b>" + esc(String(intensity)) + "</b></span>");
+  const diff =
+    live &&
+    s.params_source === "process" &&
+    ((s.threads_config != null && s.threads_config !== threads) ||
+      (hasInt && s.intensity_config != null && s.intensity_config !== intensity));
+  if (diff) {
+    const cfgText = hasInt
+      ? (s.threads_config == null ? "—" : s.threads_config) + " / " + (s.intensity_config == null ? "—" : s.intensity_config)
+      : String(s.threads_config == null ? "—" : s.threads_config);
+    bits.push("<span>" + esc(t("configLabel")) + " " + esc(String(cfgText)) + "</span>");
+  }
+  bits.push('<button type="button" data-settings="1">' + esc(t("tune")) + "</button>");
+  return bits.join("");
+}
+
+function drawSpark(history, stats24h) {
   const svg = $("spark");
   const maxEl = $("sparkMax");
   const minEl = $("sparkMin");
   const liveEl = $("sparkLive");
+  const peak24 = stats24h && stats24h.max_hps != null ? fmtHps(stats24h.max_hps) : null;
+  const avg24 = stats24h && stats24h.avg_hps != null ? fmtHps(stats24h.avg_hps) : null;
+  $("sparkPeak24h").textContent = peak24 ? peak24.num + " " + peak24.unit : "—";
+  $("sparkAvg24h").textContent = avg24 ? avg24.num + " " + avg24.unit : "—";
   sparkSeries = history || [];
   if (!history || history.length < 2) {
     svg.innerHTML = "";
@@ -2009,6 +2292,11 @@ function drawSpark(history) {
   const lastPt = coords[coords.length - 1];
   const maxFmt = fmtHps(max);
   const minFmt = fmtHps(min);
+  let avgLine = "";
+  if (stats24h && stats24h.avg_hps != null && !flat && stats24h.avg_hps >= min && stats24h.avg_hps <= max) {
+    const avgY = h - padBot - ((stats24h.avg_hps - min) / span) * (h - padTop - padBot);
+    avgLine = '<line x1="0" y1="' + avgY.toFixed(1) + '" x2="' + w + '" y2="' + avgY.toFixed(1) + '" stroke="rgba(130, 198, 211, 0.45)" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"></line>';
+  }
   svg.innerHTML =
     '<defs>' +
       '<linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">' +
@@ -2017,6 +2305,7 @@ function drawSpark(history) {
       '</linearGradient>' +
     '</defs>' +
     '<polygon points="' + area + '" fill="url(#sparkFill)"></polygon>' +
+    avgLine +
     '<polyline fill="none" stroke="#e8b84a" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" points="' + line + '"></polyline>';
   maxEl.textContent = maxFmt.num + " " + maxFmt.unit;
   maxEl.hidden = false;
@@ -2096,7 +2385,7 @@ function renderLedger() {
   $("ledgerBody").innerHTML = list.map((row) => {
     const heights = (row.heights || []).filter((height) => height != null);
     const amount = row.amount_atv == null ? "—" : row.amount_atv + " ATV";
-    let height = "—";
+    let height = '<span class="miss">' + esc(t("unattributed")) + "</span>";
     if (heights.length) {
       height = heights.map((item) => '<a href="https://scan.atveno.ai/block/' + esc(item) + '" target="_blank" rel="noreferrer">#' + esc(item) + "</a>").join(" ");
     }
@@ -2129,7 +2418,7 @@ function statusBadgeMeta(status) {
 
 const TOKEN_SVG = '<svg viewBox="0 0 174 160" aria-hidden="true"><path fill="#BBF702" d="M126.667 3.33333V40H120V10.8C108.2 4 94.6 0 80 0C35.8 0 0 35.8 0 80C0 124.2 35.8 160 80 160C94.6 160 108.2 156 120 149.2V120H126.667V156.667H173.333V3.33333H126.667ZM80 106.667C65.2667 106.667 53.3333 94.7333 53.3333 80C53.3333 65.2667 65.2667 53.3333 80 53.3333C94.7333 53.3333 106.667 65.2667 106.667 80C106.667 94.7333 94.7333 106.667 80 106.667Z"/></svg>';
 
-function burst(block) {
+function burst(label) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const layer = $("burst");
   const shots = [
@@ -2165,10 +2454,28 @@ function burst(block) {
   });
   const stampEl = document.createElement("b");
   stampEl.className = "stamp";
-  stampEl.textContent = "#" + block.height;
+  stampEl.textContent = label;
   layer.append(stampEl);
   nodes.push(stampEl);
   setTimeout(() => nodes.forEach((node) => node.remove()), 1600);
+}
+
+function creditBurst(s) {
+  const rows = s.rewards || [];
+  const row = rows[0];
+  if (!row) return;
+  const key = (row.credited_at || "") + "|" + (row.amount_atv || "");
+  if (!creditSeeded) {
+    creditSeeded = true;
+    creditKey = key;
+    return;
+  }
+  if (key === creditKey) return;
+  creditKey = key;
+  if (!s.miner_running) return;
+  const heights = (row.heights || []).filter((item) => item != null);
+  if (!heights.length) return;
+  burst("#" + heights[heights.length - 1]);
 }
 
 function renderBlocks(s) {
@@ -2185,9 +2492,6 @@ function renderBlocks(s) {
     seenHeights.add(block.height);
   });
   blockSeeded = true;
-  if (fresh.length) {
-    burst(fresh.reduce((best, block) => (block.height > best.height ? block : best)));
-  }
   const freshSet = new Set(fresh.map((block) => block.height));
   const keep = box.scrollTop;
   if (!list.length) {
@@ -2284,13 +2588,14 @@ function render(s) {
   const poolH = s.pool && s.pool.current_hashrate_hps;
   const poolTxt = poolH == null ? "" : t("poolEst") + " " + fmtHps(poolH).num + " " + fmtHps(poolH).unit;
   const sourceKey = SOURCE[s.hashrate_source];
+  const rateLabel = s.hashrate_hps == null ? t(on ? "noRate" : "stopped") : (sourceKey ? t(sourceKey) : "");
   const bits = [
-    sourceKey ? t(sourceKey) : (s.hashrate_hps == null ? t("noRate") : ""),
+    rateLabel,
     poolTxt,
     s.uptime ? t("uptime") + " " + s.uptime : "",
   ].filter(Boolean);
   $("rateNote").textContent = bits.join(" · ");
-  drawSpark(s.history || []);
+  drawSpark(s.history || [], s.hashrate_24h || null);
   const pool = s.pool || {};
   $("spend").textContent = pool.spendable_atv == null ? "—" : pool.spendable_atv + " ATV";
   $("creditNum").textContent = pool.total_atv == null ? "—" : pool.total_atv;
@@ -2301,6 +2606,7 @@ function render(s) {
   renderPool(s);
   renderBlocks(s);
   renderLedger();
+  creditBurst(s);
   const host = s.host || {};
   const gpu = host.gpu || {};
   const guest = s.guest || {};
@@ -2314,7 +2620,8 @@ function render(s) {
     meters.splice(1, 0, bar(t(copy.vcpu), guest.cpu_percent, "", "", "vcpu"));
     meters.splice(3, 0, bar(t(copy.vram), guest.mem_percent, vram, "", "ram"));
   }
-  meters.push(bar(t("gpu"), gpu.device_percent, gpu.name || "", "gpu", "gpu"));
+  const gpuSpec = renderGpuSpec(s);
+  meters.push(bar(t("gpu"), gpu.device_percent, gpu.name || "", "gpu", "gpu", gpuSpec));
   $("meters").innerHTML = meters.join("");
   $("log").textContent = (s.log_lines && s.log_lines.length) ? s.log_lines.join("\n") : t("noLog");
 
@@ -2387,11 +2694,74 @@ async function act(action) {
   }
 }
 
+function paramHints() {
+  const cores = (last && last.core_count) || 0;
+  $("hintThreads").textContent = t("threadsHint").replace("{n}", cores ? String(cores) : "—");
+  $("hintIntensity").textContent = t("intensityHint");
+}
+
+function applySaveLabel() {
+  const live = !!(last && last.miner_running);
+  $("settingsSave").textContent = live ? t("saveRestart") : t("save");
+  $("settingsSave").dataset.restart = live ? "1" : "";
+}
+
+function selectedEngineSpec() {
+  const list = (last && last.engines) || [];
+  const wanted = $("setEngine").value || (last && last.engine) || "default";
+  return list.find((e) => e.id === wanted) || list[0] || { id: "default", supports_intensity: false, intensity_min: 10, intensity_max: 100 };
+}
+
+function syncEngineFields() {
+  const spec = selectedEngineSpec();
+  const showInt = !!spec.supports_intensity;
+  $("intensityFieldWrap").hidden = !showInt;
+  $("settingsParamGrid").classList.toggle("single", !showInt);
+  if (showInt) {
+    $("setIntensity").min = String(spec.intensity_min || 10);
+    $("setIntensity").max = String(spec.intensity_max || 100);
+  }
+}
+
 function openSettings() {
   if (!last) return;
   $("setPool").value = last.pool_url || "";
   $("setWallet").value = last.wallet || "";
-  $("settingsNote").textContent = last.miner_running ? t("settingsRunning") : t("settingsIdle");
+  $("setWorker").value = last.worker || "";
+  const engines = last.engines || [];
+  const hasPlugins = engines.length > 1;
+  $("engineFieldWrap").hidden = !hasPlugins;
+  if (hasPlugins) {
+    $("setEngine").innerHTML = engines.map((e) => {
+      const label = lang === "zh" ? (e.name_zh || e.name || e.id) : (e.name || e.id);
+      return '<option value="' + esc(e.id) + '">' + esc(label) + "</option>";
+    }).join("");
+    $("setEngine").value = last.engine || "default";
+  } else {
+    $("setEngine").innerHTML = "";
+  }
+  const cfgThreads = last.threads_config != null ? last.threads_config : last.threads;
+  const cfgIntensity = last.intensity_config != null ? last.intensity_config : last.intensity;
+  const live = !!last.miner_running;
+  const hasInt = !!last.supports_intensity;
+  // 运行中就直接填正在生效的值，避免"面板 4 / 表单 6"这种对不上的情况。
+  const initThreads = live && last.threads != null ? last.threads : cfgThreads;
+  const initIntensity = live && last.intensity != null ? last.intensity : cfgIntensity;
+  $("setThreads").value = initThreads == null ? "" : String(initThreads);
+  $("setIntensity").value = String(initIntensity == null ? 95 : initIntensity);
+  $("setIntensityVal").textContent = $("setIntensity").value;
+  if (last.core_count) $("setThreads").max = String(last.core_count);
+  syncEngineFields();
+  paramHints();
+  applySaveLabel();
+  const diff = live && last.params_source === "process" &&
+    (String(last.threads) !== String(cfgThreads) || (hasInt && String(last.intensity) !== String(cfgIntensity)));
+  const liveMsg = hasInt
+    ? t("settingsLive").replace("{t}", String(last.threads)).replace("{i}", String(last.intensity))
+    : t("settingsLiveCpu").replace("{t}", String(last.threads));
+  $("settingsNote").textContent = live
+    ? liveMsg + (diff ? " " + t("settingsLiveDiff") : "")
+    : t("settingsIdle");
   $("settingsError").textContent = "";
   $("settings").hidden = false;
   $("setPool").focus();
@@ -2406,20 +2776,39 @@ async function saveSettings() {
   $("settingsError").textContent = "";
   $("settingsSave").disabled = true;
   try {
+    const engines = (last && last.engines) || [];
+    const hasPlugins = engines.length > 1;
+    const spec = selectedEngineSpec();
+    const payload = {
+      pool_url: $("setPool").value.trim(),
+      wallet: $("setWallet").value.trim(),
+      worker: $("setWorker").value.trim(),
+      threads: $("setThreads").value.trim(),
+    };
+    if (hasPlugins) payload.engine = $("setEngine").value;
+    if (spec.supports_intensity) payload.intensity = $("setIntensity").value;
+    const live = !!(last && last.miner_running);
+    const nextThreads = payload.threads === "" ? null : Number(payload.threads);
+    const changed = !!last && (
+      payload.pool_url !== last.pool_url ||
+      payload.wallet !== last.wallet ||
+      payload.worker !== (last.worker || "") ||
+      (hasPlugins && payload.engine !== (last.engine || "default")) ||
+      (nextThreads != null && String(nextThreads) !== String(last.threads)) ||
+      (spec.supports_intensity && String(payload.intensity) !== String(last.intensity))
+    );
+    if (live && changed) payload.restart = true;
     const res = await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pool_url: $("setPool").value.trim(),
-        wallet: $("setWallet").value.trim(),
-      }),
+      body: JSON.stringify(payload),
     });
     const data = await res.json();
     if (!res.ok) {
       $("settingsError").textContent = t(data.code) || t("failed");
       return;
     }
-    showToast(t("saved"));
+    showToast(t(data.code === "saved_restarted" ? "savedRestarted" : "saved"));
     closeSettings();
   } catch (err) {
     $("settingsError").textContent = t("failed");
@@ -2430,6 +2819,11 @@ async function saveSettings() {
 
 $("start").onclick = () => act("start");
 $("stop").onclick = () => act("stop");
+$("setEngine").onchange = () => syncEngineFields();
+$("setIntensity").oninput = () => { $("setIntensityVal").textContent = $("setIntensity").value; };
+$("meters").addEventListener("click", (event) => {
+  if (event.target.closest("[data-settings]")) openSettings();
+});
 $("settingsBtn").onclick = () => openSettings();
 $("settingsClose").onclick = () => closeSettings();
 $("settingsSave").onclick = () => saveSettings();

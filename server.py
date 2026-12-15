@@ -195,6 +195,8 @@ STATE = {
     "log_lines": [],
     "history": [],
     "hashrate_24h": {"max_hps": None, "avg_hps": None, "samples": 0},
+    "workers": [],
+    "multi_worker": False,
     "action": None,
 }
 HISTORY = []
@@ -699,21 +701,100 @@ def record_hashrate_24h(hashrate):
     }
 
 
-def collect_once():
+def configured_workers():
+    """返回规范化后的 worker 列表；未配置 workers 时回退为单 worker。"""
+    engines = {e["id"]: e for e in load_engines()}
+    default_eng = next(iter(engines.values()))
+    raw = CONFIG.get("workers")
+    if isinstance(raw, list) and len(raw) > 0:
+        out = []
+        used_ports = set()
+        base_port = 4060
+        try:
+            base_port = int(str(CONFIG.get("status_bind") or "127.0.0.1:4060").rsplit(":", 1)[1])
+        except (TypeError, ValueError, IndexError):
+            base_port = 4060
+        for idx, item in enumerate(raw):
+            if not isinstance(item, dict):
+                continue
+            wid = str(item.get("id") or f"w{idx + 1}").strip()
+            wname = str(item.get("name") or CONFIG.get("worker") or f"worker-{idx + 1}").strip()
+            eid = str(item.get("engine") or "default").strip()
+            eng = engines.get(eid) or default_eng
+            try:
+                port = int(item.get("status_port") or 0)
+            except (TypeError, ValueError):
+                port = 0
+            if port <= 1024 or port > 65535 or port in used_ports:
+                port = base_port
+                while port in used_ports:
+                    port += 1
+            used_ports.add(port)
+            try:
+                threads = max(0, int(item.get("threads", CONFIG.get("threads", 0)) or 0))
+            except (TypeError, ValueError):
+                threads = 0
+            intensity = None
+            if eng.get("supports_intensity"):
+                try:
+                    intensity = int(item.get("intensity", CONFIG.get("intensity", 100)))
+                except (TypeError, ValueError):
+                    intensity = 100
+                lo = int(eng.get("intensity_min", 10))
+                hi = int(eng.get("intensity_max", 100))
+                intensity = max(lo, min(hi, intensity))
+            out.append({
+                "id": wid,
+                "name": wname,
+                "engine": eng["id"],
+                "eng": eng,
+                "threads": threads,
+                "intensity": intensity,
+                "status_port": port,
+                "status_bind": f"127.0.0.1:{port}",
+                "enabled": bool(item.get("enabled", True)),
+                "log_name": f"miner-{wid}.log",
+                "is_multi": len(raw) > 1,
+            })
+        if out:
+            return out
     eng = active_engine()
+    bind = str(CONFIG.get("status_bind") or "127.0.0.1:4060")
+    try:
+        port = int(bind.rsplit(":", 1)[1])
+    except (TypeError, ValueError, IndexError):
+        port = 4060
+    return [{
+        "id": "primary",
+        "name": str(CONFIG.get("worker") or "worker").strip(),
+        "engine": eng["id"],
+        "eng": eng,
+        "threads": int(CONFIG.get("threads", 0) or 0),
+        "intensity": int(CONFIG.get("intensity", 100)) if eng.get("supports_intensity") else None,
+        "status_port": port,
+        "status_bind": bind,
+        "enabled": True,
+        "log_name": "miner.log",
+        "is_multi": False,
+    }]
+
+
+def find_worker(worker_id):
+    for w in configured_workers():
+        if w["id"] == worker_id:
+            return w
+    return None
+
+
+def collect_worker(w):
+    eng = w["eng"]
     backend = eng["backend"]
-    vm = vm_status(eng)
-    host = host_stats()
-    gpu = gpu_stats()
-    pool, pool_error = fetch_pool()
-    network, network_error = fetch_network()
-    blocks, blocks_error = fetch_blocks()
-    rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
     guest = None
     error = None
+    vm = vm_status(eng)
     if backend == "native":
         try:
-            guest = native_snapshot(eng)
+            guest = native_snapshot_worker(w, eng)
         except Exception as exc:
             error = str(exc)
     elif vm == "Running":
@@ -728,6 +809,7 @@ def collect_once():
     source = None
     log_lines = []
     running = False
+    version = None
     if guest:
         running = bool(guest.get("running"))
         hashrate, accepted, rejected, invalid, uptime, log_lines = parse_log(guest.get("log") or "")
@@ -741,20 +823,94 @@ def collect_once():
             accepted = int(metric_acc)
         if metric_rej is not None:
             rejected = int(metric_rej)
-
-    # 矿机没在跑时日志里还是停机前的最后一帧算力，不能当成实时值。
+        info = (guest.get("status") or {}).get("build_info") if isinstance(guest.get("status"), dict) else None
+        if isinstance(info, dict) and info.get("version"):
+            version = str(info["version"])
     if not running:
         hashrate = None
         source = None
         uptime = None
+    return {
+        "id": w["id"],
+        "name": w["name"],
+        "engine": eng["id"],
+        "engine_name": eng["name"],
+        "engine_name_zh": eng["name_zh"],
+        "backend": backend,
+        "running": running,
+        "enabled": w["enabled"],
+        "hashrate_hps": None if hashrate is None else round(hashrate),
+        "hashrate_source": source,
+        "accepted": accepted,
+        "rejected": rejected,
+        "invalid": invalid,
+        "uptime": uptime,
+        "threads": w["threads"],
+        "intensity": w["intensity"],
+        "supports_intensity": bool(eng.get("supports_intensity")),
+        "status_port": w["status_port"],
+        "version": version,
+        "error": error,
+        "vm_status": vm,
+        "guest": guest,
+        "log_lines": log_lines,
+    }
+
+
+def collect_once():
+    workers_cfg = configured_workers()
+    multi = len(workers_cfg) > 1
+    eng = workers_cfg[0]["eng"]
+    backend = eng["backend"]
+    host = host_stats()
+    gpu = gpu_stats()
+    pool, pool_error = fetch_pool()
+    network, network_error = fetch_network()
+    blocks, blocks_error = fetch_blocks()
+    rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
+
+    results = [collect_worker(w) for w in workers_cfg]
+    primary = results[0]
+    vm = primary["vm_status"]
+    guest = primary["guest"]
+
+    running = any(r["running"] for r in results)
+    errors = [f"{r['name']}: {r['error']}" for r in results if r["error"]]
+    error = "; ".join(errors) if errors else None
+
+    if not multi:
+        hashrate = primary["hashrate_hps"]
+        source = primary["hashrate_source"]
+        accepted = primary["accepted"]
+        rejected = primary["rejected"]
+        invalid = primary["invalid"]
+        uptime = primary["uptime"]
+        log_lines = primary["log_lines"]
+    else:
+        rates = [r["hashrate_hps"] for r in results if r["running"] and r["hashrate_hps"] is not None]
+        hashrate = sum(rates) if rates else None
+        source = "status" if rates else None
+        acc_vals = [r["accepted"] for r in results if r["accepted"] is not None]
+        rej_vals = [r["rejected"] for r in results if r["rejected"] is not None]
+        inv_vals = [r["invalid"] for r in results if r["invalid"] is not None]
+        accepted = sum(acc_vals) if acc_vals else None
+        rejected = sum(rej_vals) if rej_vals else None
+        invalid = sum(inv_vals) if inv_vals else None
+        uptimes = [r["uptime"] for r in results if r["running"] and r["uptime"]]
+        uptime = uptimes[0] if uptimes else None
+        merged = []
+        for r in results:
+            for line in (r["log_lines"] or [])[-40:]:
+                merged.append(f"[{r['name']}] {line}")
+        log_lines = merged[-120:]
 
     params = runtime_params(eng)
 
     global MINER_VERSION
-    if guest:
-        info = (guest.get("status") or {}).get("build_info") if isinstance(guest.get("status"), dict) else None
-        if isinstance(info, dict) and info.get("version"):
-            MINER_VERSION = str(info["version"])
+    for r in results:
+        if r["version"]:
+            MINER_VERSION = r["version"]
+            break
 
     if hashrate is not None:
         HISTORY.append({"t": int(time.time()), "hps": round(hashrate)})
@@ -792,6 +948,28 @@ def collect_once():
             "mem_total_gb": round(total_kb / 1024**2, 1),
         }
 
+    workers_public = [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "engine": r["engine"],
+            "engine_name": r["engine_name"],
+            "engine_name_zh": r["engine_name_zh"],
+            "running": r["running"],
+            "enabled": r["enabled"],
+            "hashrate_hps": r["hashrate_hps"],
+            "accepted": r["accepted"],
+            "rejected": r["rejected"],
+            "uptime": r["uptime"],
+            "threads": r["threads"],
+            "intensity": r["intensity"],
+            "supports_intensity": r["supports_intensity"],
+            "status_port": r["status_port"],
+            "error": r["error"],
+        }
+        for r in results
+    ]
+
     with LOCK:
         STATE.update(
             {
@@ -803,6 +981,8 @@ def collect_once():
                 "engine": eng["id"],
                 "engines": public_engines(),
                 "supports_intensity": bool(eng.get("supports_intensity")),
+                "workers": workers_public,
+                "multi_worker": multi,
                 "error": error,
                 "hashrate_hps": None if hashrate is None else round(hashrate),
                 "hashrate_source": source,
@@ -869,7 +1049,7 @@ def log_dir():
     return Path(raw).expanduser() if raw else Path.home() / "atveno"
 
 
-def native_running(eng=None):
+def native_running(eng=None, status_bind=None):
     import psutil
 
     eng = eng or active_engine()
@@ -891,13 +1071,29 @@ def native_running(eng=None):
             continue
         name = (info.get("name") or "").lower()
         exe = (info.get("exe") or "").lower()
-        if (target and exe == target) or name in wanted:
-            return proc
-        for arg in info.get("cmdline") or []:
-            low = str(arg).lower()
-            if (target and low == target) or Path(low).name in wanted:
-                return proc
+        cmdline = [str(arg) for arg in (info.get("cmdline") or [])]
+        matched = (target and exe == target) or name in wanted
+        if not matched:
+            for arg in cmdline:
+                low = arg.lower()
+                if (target and low == target) or Path(low).name in wanted:
+                    matched = True
+                    break
+        if not matched:
+            continue
+        if status_bind:
+            joined = " ".join(cmdline)
+            if status_bind not in joined:
+                continue
+        return proc
     return None
+
+
+def native_running_worker(w, eng=None):
+    eng = eng or w["eng"]
+    if w.get("is_multi"):
+        return native_running(eng, status_bind=w["status_bind"])
+    return native_running(eng)
 
 
 def runtime_params(eng=None):
@@ -961,10 +1157,10 @@ def runtime_params(eng=None):
     return view
 
 
-def native_snapshot(eng=None):
-    eng = eng or active_engine()
+def native_snapshot_worker(w, eng=None):
+    eng = eng or w["eng"]
     status = metrics = None
-    base = "http://" + CONFIG["status_bind"]
+    base = "http://" + w["status_bind"]
     try:
         with urllib.request.urlopen(base + "/status", timeout=0.4) as resp:
             status = json.loads(resp.read().decode())
@@ -975,35 +1171,40 @@ def native_snapshot(eng=None):
             metrics = resp.read().decode("utf-8", "replace")
     except Exception:
         metrics = None
-    path = log_dir() / "miner.log"
+    path = log_dir() / w["log_name"]
     tail = ""
     if path.is_file():
         data = path.read_bytes()
         tail = data[-16000:].decode("utf-8", "replace")
     try:
-        running = native_running(eng) is not None
+        running = native_running_worker(w, eng) is not None
     except Exception:
-        # 进程枚举失败时退回到矿机自己的状态端口。
         running = status is not None
     return {"running": running, "log": tail, "status": status, "metrics": metrics}
 
 
-def start_native(eng=None):
-    eng = eng or active_engine()
-    if native_running(eng):
+def native_snapshot(eng=None):
+    return native_snapshot_worker(configured_workers()[0], eng)
+
+
+def start_native_worker(w, eng=None):
+    eng = eng or w["eng"]
+    if native_running_worker(w, eng):
         return "already_running"
     folder = log_dir()
     folder.mkdir(parents=True, exist_ok=True)
+    wallet = str(CONFIG.get("wallet") or "").strip()
+    login = f"{wallet}.{w['name']}" if wallet else str(CONFIG.get("login") or "")
     command = [
         eng["miner_bin"],
         "--pool-url", CONFIG["pool_url"],
-        "--pool-login", CONFIG["login"],
-        "--cpu", str(int(CONFIG["threads"])),
-        "--status-bind", CONFIG["status_bind"],
+        "--pool-login", login,
+        "--cpu", str(int(w["threads"])),
+        "--status-bind", w["status_bind"],
     ]
-    if eng.get("supports_intensity") and CONFIG.get("intensity") is not None:
-        command.extend(["--intensity", str(int(CONFIG["intensity"]))])
-    with open(folder / "miner.log", "ab") as log_file:
+    if eng.get("supports_intensity") and w.get("intensity") is not None:
+        command.extend(["--intensity", str(int(w["intensity"]))])
+    with open(folder / w["log_name"], "ab") as log_file:
         kwargs = {"stdout": log_file, "stderr": subprocess.STDOUT, "cwd": str(folder), "stdin": subprocess.DEVNULL}
         if sys.platform == "win32":
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
@@ -1013,8 +1214,8 @@ def start_native(eng=None):
     return "started"
 
 
-def stop_native(eng=None):
-    proc = native_running(eng)
+def stop_native_worker(w, eng=None):
+    proc = native_running_worker(w, eng)
     if not proc:
         return "not_running"
     proc.terminate()
@@ -1026,6 +1227,14 @@ def stop_native(eng=None):
         except Exception:
             pass
     return "stopped"
+
+
+def start_native(eng=None):
+    return start_native_worker(configured_workers()[0], eng)
+
+
+def stop_native(eng=None):
+    return stop_native_worker(configured_workers()[0], eng)
 
 
 def start_guest(eng=None):
@@ -1070,60 +1279,116 @@ def stop_guest(eng=None):
     return "stopped" if "KILLED" in result.stdout else "not_running"
 
 
-def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, engine=None):
+def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, engine=None, workers=None):
     pool_url = str(pool_url or "").strip()
     wallet = str(wallet or "").strip()
     if not POOL_URL_RE.fullmatch(pool_url):
         return "bad_pool"
     if not WALLET_RE.fullmatch(wallet):
         return "bad_wallet"
-    new_worker = str(CONFIG.get("worker") or "worker").strip()
-    if worker is not None:
-        cand_worker = str(worker).strip()
-        if not WORKER_RE.fullmatch(cand_worker):
-            return "bad_worker"
-        new_worker = cand_worker
     engines = load_engines()
     valid_ids = {e["id"]: e for e in engines}
-    cur_engine = active_engine()["id"]
-    new_engine = cur_engine
-    if engine is not None and str(engine).strip() != "":
-        cand_engine = str(engine).strip()
-        if cand_engine not in valid_ids:
-            return "bad_engine"
-        new_engine = cand_engine
-    target_eng = valid_ids[new_engine]
     max_cores = max(16, os.cpu_count() or 16)
-    new_threads = int(CONFIG.get("threads", 0))
-    if threads is not None and str(threads).strip() != "":
-        try:
-            new_threads = int(threads)
-        except (TypeError, ValueError):
-            return "bad_threads"
-        if new_threads < 0 or new_threads > max_cores:
-            return "bad_threads"
-    new_intensity = CONFIG.get("intensity")
-    if target_eng.get("supports_intensity"):
-        base_int = int(new_intensity if new_intensity is not None else 100)
-        if intensity is not None and str(intensity).strip() != "":
+
+    new_workers_list = None
+    if workers is not None:
+        if not isinstance(workers, list) or len(workers) == 0 or len(workers) > 8:
+            return "bad_worker"
+        parsed = []
+        used_ports = set()
+        next_port = 4060
+        for idx, item in enumerate(workers):
+            if not isinstance(item, dict):
+                return "bad_worker"
+            wname = str(item.get("name") or "").strip()
+            if not WORKER_RE.fullmatch(wname):
+                return "bad_worker"
+            eid = str(item.get("engine") or "default").strip()
+            if eid not in valid_ids:
+                return "bad_engine"
+            t_eng = valid_ids[eid]
             try:
-                base_int = int(intensity)
+                wt = int(item.get("threads", 0))
             except (TypeError, ValueError):
-                return "bad_intensity"
-            lo = int(target_eng.get("intensity_min", 10))
-            hi = int(target_eng.get("intensity_max", 100))
-            if base_int < lo or base_int > hi:
-                return "bad_intensity"
-        new_intensity = base_int
-    if (
-        pool_url == CONFIG.get("pool_url")
-        and wallet == CONFIG.get("wallet")
-        and new_worker == str(CONFIG.get("worker") or "worker")
-        and new_engine == str(CONFIG.get("engine") or "default")
-        and new_threads == int(CONFIG.get("threads", 0))
-        and (not target_eng.get("supports_intensity") or new_intensity == CONFIG.get("intensity"))
-    ):
-        return "saved"
+                return "bad_threads"
+            if wt < 0 or wt > max_cores:
+                return "bad_threads"
+            wi = None
+            if t_eng.get("supports_intensity"):
+                try:
+                    wi = int(item.get("intensity", 100))
+                except (TypeError, ValueError):
+                    return "bad_intensity"
+                lo = int(t_eng.get("intensity_min", 10))
+                hi = int(t_eng.get("intensity_max", 100))
+                if wi < lo or wi > hi:
+                    return "bad_intensity"
+            wid = str(item.get("id") or f"w{idx + 1}").strip()
+            if not WORKER_RE.fullmatch(wid):
+                wid = f"w{idx + 1}"
+            try:
+                wport = int(item.get("status_port") or 0)
+            except (TypeError, ValueError):
+                wport = 0
+            if wport <= 1024 or wport > 65535 or wport in used_ports:
+                while next_port in used_ports:
+                    next_port += 1
+                wport = next_port
+            used_ports.add(wport)
+            entry = {
+                "id": wid,
+                "name": wname,
+                "engine": eid,
+                "threads": wt,
+                "status_port": wport,
+                "enabled": bool(item.get("enabled", True)),
+            }
+            if wi is not None:
+                entry["intensity"] = wi
+            parsed.append(entry)
+        new_workers_list = parsed
+        new_worker = parsed[0]["name"]
+        new_engine = parsed[0]["engine"]
+        new_threads = parsed[0]["threads"]
+        new_intensity = parsed[0].get("intensity", CONFIG.get("intensity"))
+        target_eng = valid_ids[new_engine]
+    else:
+        new_worker = str(CONFIG.get("worker") or "worker").strip()
+        if worker is not None:
+            cand_worker = str(worker).strip()
+            if not WORKER_RE.fullmatch(cand_worker):
+                return "bad_worker"
+            new_worker = cand_worker
+        cur_engine = active_engine()["id"]
+        new_engine = cur_engine
+        if engine is not None and str(engine).strip() != "":
+            cand_engine = str(engine).strip()
+            if cand_engine not in valid_ids:
+                return "bad_engine"
+            new_engine = cand_engine
+        target_eng = valid_ids[new_engine]
+        new_threads = int(CONFIG.get("threads", 0))
+        if threads is not None and str(threads).strip() != "":
+            try:
+                new_threads = int(threads)
+            except (TypeError, ValueError):
+                return "bad_threads"
+            if new_threads < 0 or new_threads > max_cores:
+                return "bad_threads"
+        new_intensity = CONFIG.get("intensity")
+        if target_eng.get("supports_intensity"):
+            base_int = int(new_intensity if new_intensity is not None else 100)
+            if intensity is not None and str(intensity).strip() != "":
+                try:
+                    base_int = int(intensity)
+                except (TypeError, ValueError):
+                    return "bad_intensity"
+                lo = int(target_eng.get("intensity_min", 10))
+                hi = int(target_eng.get("intensity_max", 100))
+                if base_int < lo or base_int > hi:
+                    return "bad_intensity"
+            new_intensity = base_int
+
     previous = CONFIG.get("wallet")
     CONFIG["pool_url"] = pool_url
     CONFIG["wallet"] = wallet
@@ -1135,6 +1400,11 @@ def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, 
         CONFIG.pop("engine", None)
     if target_eng.get("supports_intensity") and new_intensity is not None:
         CONFIG["intensity"] = int(new_intensity)
+    if new_workers_list is not None:
+        if len(new_workers_list) > 1:
+            CONFIG["workers"] = new_workers_list
+        else:
+            CONFIG.pop("workers", None)
     CONFIG["login"] = f"{wallet}.{new_worker}"
     api = str(CONFIG.get("pool_api") or "")
     CONFIG["pool_api"] = re.sub(r"/address/0x[0-9a-fA-F]{40}", "/address/" + wallet, api, count=1)
@@ -1156,18 +1426,62 @@ def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, 
     return "saved"
 
 
-def start_miner(eng=None):
-    eng = eng or active_engine()
+def start_worker(w):
+    eng = w["eng"]
     if eng["backend"] == "native":
-        return start_native(eng)
+        return start_native_worker(w, eng)
     return start_guest(eng)
 
 
-def stop_miner(eng=None):
-    eng = eng or active_engine()
+def stop_worker(w):
+    eng = w["eng"]
     if eng["backend"] == "native":
-        return stop_native(eng)
+        return stop_native_worker(w, eng)
     return stop_guest(eng)
+
+
+def start_miner(eng=None, worker_id=None):
+    if worker_id:
+        w = find_worker(worker_id)
+        if not w:
+            return "bad_worker"
+        return start_worker(w)
+    if eng is not None:
+        if eng["backend"] == "native":
+            return start_native(eng)
+        return start_guest(eng)
+    workers = configured_workers()
+    if len(workers) == 1:
+        return start_worker(workers[0])
+    started_any = False
+    for w in workers:
+        if not w["enabled"]:
+            continue
+        code = start_worker(w)
+        if code == "started":
+            started_any = True
+    return "started" if started_any else "already_running"
+
+
+def stop_miner(eng=None, worker_id=None):
+    if worker_id:
+        w = find_worker(worker_id)
+        if not w:
+            return "bad_worker"
+        return stop_worker(w)
+    if eng is not None:
+        if eng["backend"] == "native":
+            return stop_native(eng)
+        return stop_guest(eng)
+    workers = configured_workers()
+    if len(workers) == 1:
+        return stop_worker(workers[0])
+    stopped_any = False
+    for w in workers:
+        code = stop_worker(w)
+        if code == "stopped":
+            stopped_any = True
+    return "stopped" if stopped_any else "not_running"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1237,7 +1551,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "请求不是 JSON"})
             return
         if path == "/api/settings":
-            prev_eng = active_engine()
+            prev_workers = configured_workers()
             code = apply_settings(
                 payload.get("pool_url"),
                 payload.get("wallet"),
@@ -1245,6 +1559,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload.get("intensity"),
                 payload.get("worker"),
                 payload.get("engine"),
+                payload.get("workers"),
             )
             if code != "saved":
                 self._json(400, {"ok": False, "code": code})
@@ -1252,11 +1567,15 @@ class Handler(BaseHTTPRequestHandler):
             restarted = False
             if payload.get("restart"):
                 try:
-                    was_running = bool(native_running(prev_eng)) if prev_eng["backend"] == "native" else bool(STATE.get("miner_running"))
+                    was_running = any(
+                        bool(native_running_worker(w)) if w["eng"]["backend"] == "native" else bool(STATE.get("miner_running"))
+                        for w in prev_workers
+                    )
                     if was_running:
-                        stop_miner(prev_eng)
+                        for w in prev_workers:
+                            stop_worker(w)
                         time.sleep(0.3)
-                        start_miner(active_engine())
+                        start_miner()
                         restarted = True
                 except Exception as exc:
                     self._json(500, {"ok": False, "code": "restart_failed", "error": str(exc)})
@@ -1268,11 +1587,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "没有这个地址"})
             return
         action = payload.get("action")
+        worker_id = payload.get("worker_id")
         try:
             if action == "start":
-                code = start_miner()
+                code = start_miner(worker_id=worker_id)
             elif action == "stop":
-                code = stop_miner()
+                code = stop_miner(worker_id=worker_id)
             else:
                 self._json(400, {"error": "bad_action"})
                 return

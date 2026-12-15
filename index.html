@@ -1288,7 +1288,129 @@
     from { opacity: 0; transform: translateY(10px) scale(0.975); }
     to { opacity: 1; transform: none; }
   }
-  .settings-card { width: min(490px, 100%); max-height: none; }
+  .subworkers {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .subworker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .subworker.on { border-color: rgba(232, 184, 74, 0.28); }
+  .subworker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .subworker-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    min-width: 0;
+  }
+  .subworker-name .sw-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.22);
+    flex: none;
+  }
+  .subworker.on .sw-dot {
+    background: var(--go);
+    box-shadow: 0 0 8px rgba(74, 222, 128, 0.55);
+  }
+  .subworker-rate {
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .subworker:not(.on) .subworker-rate { color: var(--dim); }
+  .subworker-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .subworker-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .subworker-btn {
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--ink);
+    font-size: 11.5px;
+    cursor: pointer;
+    flex: none;
+  }
+  .subworker-btn:hover { background: rgba(255, 255, 255, 0.12); }
+  .worker-editor {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .worker-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13.5px;
+    color: var(--dim);
+  }
+  .worker-add-btn {
+    padding: 4px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(232, 184, 74, 0.35);
+    background: rgba(232, 184, 74, 0.12);
+    color: var(--accent);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .worker-row {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr 60px 60px 28px;
+    gap: 6px;
+    align-items: center;
+  }
+  .worker-row input,
+  .worker-row select {
+    margin-top: 0 !important;
+    padding: 7px 8px !important;
+    font-size: 12.5px !important;
+  }
+  .worker-del-btn {
+    width: 28px;
+    height: 32px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--dim);
+    cursor: pointer;
+    font-size: 15px;
+    line-height: 1;
+  }
+  .worker-del-btn:hover { color: var(--stop); border-color: rgba(248, 113, 113, 0.4); }
+  .settings-card { width: min(560px, 100%); max-height: 90vh; overflow-y: auto; }
   .modal-title {
     margin: 0;
     color: var(--ink);
@@ -1583,6 +1705,7 @@
         <span class="spark-hover-dot" id="sparkHoverDot"></span>
         <div class="spark-tip" id="sparkTip"></div>
       </div>
+      <div class="subworkers" id="subworkers" hidden></div>
     </div>
 
     <section class="figures">
@@ -1721,6 +1844,7 @@
       </span>
       <input id="setWallet" name="wallet" autocomplete="off" spellcheck="false">
     </label>
+    <div id="singleWorkerFields">
     <label>
       <span class="field-label">
         <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>
@@ -1755,6 +1879,14 @@
         </div>
         <p class="settings-hint" id="hintIntensity"></p>
       </label>
+    </div>
+    </div>
+    <div class="worker-editor" id="multiWorkersWrap" hidden>
+      <div class="worker-editor-head">
+        <span id="labMultiWorkers">并行矿机 (名称 / 引擎 / 线程 / 强度)</span>
+        <button type="button" class="worker-add-btn" id="addWorkerBtn">+ 添加</button>
+      </div>
+      <div id="workerRows"></div>
     </div>
     <p class="settings-error" id="settingsError" role="alert"></p>
     <div class="settings-actions">
@@ -2596,6 +2728,7 @@ function render(s) {
   ].filter(Boolean);
   $("rateNote").textContent = bits.join(" · ");
   drawSpark(s.history || [], s.hashrate_24h || null);
+  renderSubworkers(s);
   const pool = s.pool || {};
   $("spend").textContent = pool.spendable_atv == null ? "—" : pool.spendable_atv + " ATV";
   $("creditNum").textContent = pool.total_atv == null ? "—" : pool.total_atv;
@@ -2723,6 +2856,74 @@ function syncEngineFields() {
   }
 }
 
+function renderSubworkers(s) {
+  const box = $("subworkers");
+  const list = (s && s.workers) || [];
+  if (list.length <= 1) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = list.map((w) => {
+    const on = !!w.running;
+    const f = w.hashrate_hps != null ? fmtHps(w.hashrate_hps) : null;
+    const rateTxt = on ? (f ? f.num + " " + f.unit : "—") : (lang === "zh" ? "已停止" : "Stopped");
+    const engLabel = lang === "zh" ? (w.engine_name_zh || w.engine_name || w.engine) : (w.engine_name || w.engine);
+    const shares = w.accepted != null ? (" · A/R " + w.accepted + "/" + (w.rejected || 0)) : "";
+    const btnText = on ? (lang === "zh" ? "停止" : "Stop") : (lang === "zh" ? "启动" : "Start");
+    const btnAct = on ? "stop" : "start";
+    return '<div class="subworker' + (on ? " on" : "") + '">' +
+      '<div class="subworker-head">' +
+        '<span class="subworker-name"><i class="sw-dot"></i><span>' + esc(w.name) + "</span></span>" +
+        '<span class="subworker-rate">' + esc(rateTxt) + "</span>" +
+      "</div>" +
+      '<div class="subworker-foot">' +
+        '<span class="subworker-meta" title="' + esc(engLabel) + '">' + esc(engLabel + shares) + "</span>" +
+        '<button type="button" class="subworker-btn" data-wid="' + esc(w.id) + '" data-wact="' + btnAct + '">' + esc(btnText) + "</button>" +
+      "</div>" +
+    "</div>";
+  }).join("");
+}
+
+async function actWorker(workerId, action) {
+  showToast(action === "start" ? t("starting") : t("stopping"), false);
+  try {
+    const res = await fetch("/api/miner", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: action, worker_id: workerId }),
+    });
+    const data = await res.json();
+    showToast(say(data.code || data.error) || t("failed"), !res.ok);
+  } catch (err) {
+    showToast(t("failed"), true);
+  }
+}
+
+let draftWorkers = [];
+
+function renderWorkerRows() {
+  const engines = (last && last.engines) || [];
+  const box = $("workerRows");
+  box.innerHTML = draftWorkers.map((w, idx) => {
+    const opts = engines.map((e) => {
+      const label = lang === "zh" ? (e.name_zh || e.name || e.id) : (e.name || e.id);
+      return '<option value="' + esc(e.id) + '"' + (e.id === w.engine ? " selected" : "") + ">" + esc(label) + "</option>";
+    }).join("");
+    const spec = engines.find((e) => e.id === w.engine) || {};
+    const intDis = spec.supports_intensity ? "" : " disabled";
+    const delDis = draftWorkers.length <= 1 ? " disabled" : "";
+    return '<div class="worker-row" data-idx="' + idx + '">' +
+      '<input type="text" data-wf="name" value="' + esc(w.name || "") + '" placeholder="worker" maxlength="48">' +
+      '<select data-wf="engine">' + opts + "</select>" +
+      '<input type="number" data-wf="threads" value="' + esc(String(w.threads == null ? 0 : w.threads)) + '" min="0" max="64" title="CPU">' +
+      '<input type="number" data-wf="intensity" value="' + esc(String(w.intensity == null ? 100 : w.intensity)) + '" min="10" max="100"' + intDis + ' title="%">' +
+      '<button type="button" class="worker-del-btn" data-wdel="' + idx + '"' + delDis + ">×</button>" +
+    "</div>";
+  }).join("");
+}
+
 function openSettings() {
   if (!last) return;
   $("setPool").value = last.pool_url || "";
@@ -2730,38 +2931,41 @@ function openSettings() {
   $("setWorker").value = last.worker || "";
   const engines = last.engines || [];
   const hasPlugins = engines.length > 1;
-  $("engineFieldWrap").hidden = !hasPlugins;
+  $("singleWorkerFields").hidden = hasPlugins;
+  $("multiWorkersWrap").hidden = !hasPlugins;
   if (hasPlugins) {
-    $("setEngine").innerHTML = engines.map((e) => {
-      const label = lang === "zh" ? (e.name_zh || e.name || e.id) : (e.name || e.id);
-      return '<option value="' + esc(e.id) + '">' + esc(label) + "</option>";
-    }).join("");
-    $("setEngine").value = last.engine || "default";
+    $("labMultiWorkers").textContent = lang === "zh" ? "并行矿机 (名称 / 引擎 / 线程 / 强度)" : "Parallel Workers (Name / Engine / Threads / Intensity)";
+    $("addWorkerBtn").textContent = lang === "zh" ? "+ 添加" : "+ Add";
+    const cur = (last.workers && last.workers.length) ? last.workers : [{
+      id: "w1", name: last.worker || "worker", engine: last.engine || "default",
+      threads: last.threads_config != null ? last.threads_config : (last.threads || 0),
+      intensity: last.intensity_config != null ? last.intensity_config : (last.intensity || 100),
+      status_port: 4060, enabled: true,
+    }];
+    draftWorkers = cur.map((w, i) => ({
+      id: w.id || ("w" + (i + 1)),
+      name: w.name || ("worker-" + (i + 1)),
+      engine: w.engine || "default",
+      threads: w.threads == null ? 0 : w.threads,
+      intensity: w.intensity == null ? 100 : w.intensity,
+      status_port: w.status_port || (4060 + i),
+      enabled: w.enabled !== false,
+    }));
+    renderWorkerRows();
   } else {
+    $("engineFieldWrap").hidden = true;
     $("setEngine").innerHTML = "";
+    const cfgThreads = last.threads_config != null ? last.threads_config : last.threads;
+    const live = !!last.miner_running;
+    const initThreads = live && last.threads != null ? last.threads : cfgThreads;
+    $("setThreads").value = initThreads == null ? "" : String(initThreads);
+    if (last.core_count) $("setThreads").max = String(last.core_count);
+    syncEngineFields();
   }
-  const cfgThreads = last.threads_config != null ? last.threads_config : last.threads;
-  const cfgIntensity = last.intensity_config != null ? last.intensity_config : last.intensity;
-  const live = !!last.miner_running;
-  const hasInt = !!last.supports_intensity;
-  // 运行中就直接填正在生效的值，避免"面板 4 / 表单 6"这种对不上的情况。
-  const initThreads = live && last.threads != null ? last.threads : cfgThreads;
-  const initIntensity = live && last.intensity != null ? last.intensity : cfgIntensity;
-  $("setThreads").value = initThreads == null ? "" : String(initThreads);
-  $("setIntensity").value = String(initIntensity == null ? 95 : initIntensity);
-  $("setIntensityVal").textContent = $("setIntensity").value;
-  if (last.core_count) $("setThreads").max = String(last.core_count);
-  syncEngineFields();
   paramHints();
   applySaveLabel();
-  const diff = live && last.params_source === "process" &&
-    (String(last.threads) !== String(cfgThreads) || (hasInt && String(last.intensity) !== String(cfgIntensity)));
-  const liveMsg = hasInt
-    ? t("settingsLive").replace("{t}", String(last.threads)).replace("{i}", String(last.intensity))
-    : t("settingsLiveCpu").replace("{t}", String(last.threads));
-  $("settingsNote").textContent = live
-    ? liveMsg + (diff ? " " + t("settingsLiveDiff") : "")
-    : t("settingsIdle");
+  const live = !!last.miner_running;
+  $("settingsNote").textContent = live ? t("settingsRunning") : t("settingsIdle");
   $("settingsError").textContent = "";
   $("settings").hidden = false;
   $("setPool").focus();
@@ -2778,26 +2982,36 @@ async function saveSettings() {
   try {
     const engines = (last && last.engines) || [];
     const hasPlugins = engines.length > 1;
-    const spec = selectedEngineSpec();
     const payload = {
       pool_url: $("setPool").value.trim(),
       wallet: $("setWallet").value.trim(),
-      worker: $("setWorker").value.trim(),
-      threads: $("setThreads").value.trim(),
     };
-    if (hasPlugins) payload.engine = $("setEngine").value;
-    if (spec.supports_intensity) payload.intensity = $("setIntensity").value;
     const live = !!(last && last.miner_running);
-    const nextThreads = payload.threads === "" ? null : Number(payload.threads);
-    const changed = !!last && (
-      payload.pool_url !== last.pool_url ||
-      payload.wallet !== last.wallet ||
-      payload.worker !== (last.worker || "") ||
-      (hasPlugins && payload.engine !== (last.engine || "default")) ||
-      (nextThreads != null && String(nextThreads) !== String(last.threads)) ||
-      (spec.supports_intensity && String(payload.intensity) !== String(last.intensity))
-    );
-    if (live && changed) payload.restart = true;
+    if (hasPlugins) {
+      payload.workers = draftWorkers.map((w, i) => ({
+        id: w.id || ("w" + (i + 1)),
+        name: String(w.name || "").trim(),
+        engine: w.engine || "default",
+        threads: Number(w.threads || 0),
+        intensity: Number(w.intensity || 100),
+        status_port: w.status_port || (4060 + i),
+        enabled: true,
+      }));
+      if (live) payload.restart = true;
+    } else {
+      const spec = selectedEngineSpec();
+      payload.worker = $("setWorker").value.trim();
+      payload.threads = $("setThreads").value.trim();
+      if (spec.supports_intensity) payload.intensity = $("setIntensity").value;
+      const nextThreads = payload.threads === "" ? null : Number(payload.threads);
+      const changed = !!last && (
+        payload.pool_url !== last.pool_url ||
+        payload.wallet !== last.wallet ||
+        payload.worker !== (last.worker || "") ||
+        (nextThreads != null && String(nextThreads) !== String(last.threads))
+      );
+      if (live && changed) payload.restart = true;
+    }
     const res = await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2816,6 +3030,49 @@ async function saveSettings() {
     $("settingsSave").disabled = false;
   }
 }
+
+$("subworkers").addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-wid]");
+  if (!btn) return;
+  actWorker(btn.dataset.wid, btn.dataset.wact);
+});
+$("addWorkerBtn").onclick = () => {
+  const engines = (last && last.engines) || [];
+  const nextEng = engines.find((e) => !draftWorkers.some((w) => w.engine === e.id)) || engines[0] || { id: "default" };
+  draftWorkers.push({
+    id: "w" + (draftWorkers.length + 1),
+    name: "worker-" + (draftWorkers.length + 1),
+    engine: nextEng.id,
+    threads: 0,
+    intensity: 100,
+    status_port: 4060 + draftWorkers.length,
+    enabled: true,
+  });
+  renderWorkerRows();
+};
+$("workerRows").addEventListener("input", (event) => {
+  const row = event.target.closest(".worker-row");
+  if (!row) return;
+  const idx = Number(row.dataset.idx);
+  const f = event.target.dataset.wf;
+  if (f && draftWorkers[idx]) draftWorkers[idx][f] = event.target.value;
+});
+$("workerRows").addEventListener("change", (event) => {
+  const row = event.target.closest(".worker-row");
+  if (!row) return;
+  const idx = Number(row.dataset.idx);
+  const f = event.target.dataset.wf;
+  if (f && draftWorkers[idx]) {
+    draftWorkers[idx][f] = event.target.value;
+    if (f === "engine") renderWorkerRows();
+  }
+});
+$("workerRows").addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-wdel]");
+  if (!btn || draftWorkers.length <= 1) return;
+  draftWorkers.splice(Number(btn.dataset.wdel), 1);
+  renderWorkerRows();
+});
 
 $("start").onclick = () => act("start");
 $("stop").onclick = () => act("stop");

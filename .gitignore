@@ -3,6 +3,7 @@ __pycache__/
 config.json
 miner-rewards.json
 hashrate-24h.json
+miners-index.json
 engines/
 .workbuddy/
 .DS_Store

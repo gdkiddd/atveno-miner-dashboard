@@ -1447,6 +1447,51 @@
     box-shadow: 0 0 0 3px rgba(232, 184, 74, 0.14);
     outline: none;
   }
+  .mode-seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .mode-seg button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 7px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(14, 21, 29, 0.72);
+    color: var(--dim);
+    font-size: 13.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+  }
+  .mode-seg button:hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+  .mode-seg button[aria-pressed="true"] {
+    background: var(--filament-soft);
+    border-color: rgba(232, 184, 74, 0.55);
+    color: var(--filament);
+    font-weight: 650;
+  }
+  .mode-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    margin-right: 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(232, 184, 74, 0.5);
+    background: var(--filament-soft);
+    color: var(--filament);
+    font: 700 10.5px/1.5 "Spline Sans Mono", ui-monospace, monospace;
+    letter-spacing: 0.06em;
+    vertical-align: middle;
+  }
   .settings-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1568,9 +1613,398 @@
   .ledger .empty { color: var(--dim); }
   .ledger .miss { color: var(--dim); }
 
+  /* ── View Switcher & Miners Ranking Page ── */
+  .view-nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background: rgba(246, 241, 231, 0.04);
+    border: 1px solid var(--line-soft);
+  }
+  .view-nav button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--mute);
+    font-size: 13px;
+    font-weight: 560;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out-quart), color 160ms var(--ease-out-quart);
+  }
+  .view-nav button:hover {
+    color: var(--ink);
+    background: rgba(246, 241, 231, 0.05);
+  }
+  .view-nav button[aria-current="page"] {
+    background: var(--filament-soft);
+    color: var(--filament-bright);
+    box-shadow: inset 0 0 0 1px rgba(232, 184, 74, 0.34);
+  }
+
+  .rank-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    animation: panel-in 360ms var(--ease-out-expo) backwards;
+  }
+  .rank-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .rank-title-wrap h2 {
+    margin: 0;
+    font-family: Literata, "Songti SC", serif;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .rank-sub {
+    margin: 6px 0 0;
+    color: var(--dim);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .rank-sync-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--mute);
+  }
+  .rank-sync-pill.done {
+    color: var(--good);
+    border-color: rgba(198, 216, 154, 0.32);
+    background: var(--good-soft);
+  }
+  .rank-sync-pill.busy {
+    color: var(--filament-bright);
+    border-color: rgba(232, 184, 74, 0.34);
+    background: var(--filament-soft);
+  }
+  .rank-sync-pill.err {
+    color: var(--stop);
+    border-color: rgba(227, 154, 140, 0.36);
+    background: var(--stop-soft);
+  }
+  .rank-refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 560;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+  .rank-refresh:hover {
+    background: var(--surface-hover);
+    border-color: var(--line-strong);
+  }
+  .rank-refresh.spinning .ico {
+    animation: rank-spin 1s linear infinite;
+  }
+  @keyframes rank-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .rank-progress {
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(246, 241, 231, 0.08);
+    overflow: hidden;
+  }
+  .rank-progress > i {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--filament), var(--brand));
+    transition: width 400ms var(--ease-out-quart);
+  }
+
+  .rank-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .rank-card {
+    padding: 16px 18px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    border: 1px solid var(--line-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .rank-card .rc-lab {
+    margin: 0;
+    color: var(--dim);
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .rank-card .rc-val {
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 22px;
+    font-weight: 500;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+  .rank-card .rc-sub {
+    margin: 0;
+    font-size: 12px;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rank-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .rank-seg {
+    display: inline-flex;
+    padding: 3px;
+    gap: 3px;
+    border-radius: var(--radius-sm);
+    background: rgba(246, 241, 231, 0.04);
+    border: 1px solid var(--line-soft);
+  }
+  .rank-seg button {
+    border: 0;
+    background: transparent;
+    color: var(--mute);
+    padding: 6px 12px;
+    border-radius: 4px;
+    font-size: 12.5px;
+    font-weight: 560;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .rank-seg button:hover { color: var(--ink); }
+  .rank-seg button[aria-pressed="true"] {
+    background: var(--filament-soft);
+    color: var(--filament-bright);
+    box-shadow: inset 0 0 0 1px rgba(232, 184, 74, 0.3);
+  }
+  .rank-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 260px;
+    justify-content: flex-end;
+  }
+  .rank-search {
+    width: min(320px, 100%);
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: rgba(17, 26, 35, 0.72);
+    color: var(--ink);
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 12.5px;
+    outline: none;
+    transition: border-color 140ms ease;
+  }
+  .rank-search:focus { border-color: var(--filament); }
+  .rank-search::placeholder { color: var(--dim); font-family: Manrope, "PingFang SC", sans-serif; }
+  .rank-count {
+    font-size: 12.5px;
+    color: var(--dim);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rank-table-wrap {
+    border-radius: var(--radius-md);
+    border: 1px solid var(--line-soft);
+    background: rgba(18, 27, 36, 0.62);
+    overflow-x: auto;
+  }
+  .rank-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 780px;
+  }
+  .rank-table th {
+    text-align: left;
+    padding: 12px 14px;
+    font-size: 12px;
+    font-weight: 580;
+    color: var(--dim);
+    border-bottom: 1px solid var(--line);
+    background: rgba(17, 26, 35, 0.85);
+    white-space: nowrap;
+    user-select: none;
+  }
+  .rank-table th.num, .rank-table td.num { text-align: right; }
+  .rank-table th.sortable { cursor: pointer; transition: color 140ms ease; }
+  .rank-table th.sortable:hover { color: var(--ink); }
+  .rank-table th.sortable.active { color: var(--filament-bright); }
+  .rank-table th .sort-ind {
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 10px;
+    opacity: 0.75;
+  }
+  .rank-table td {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    font-size: 13.5px;
+    vertical-align: middle;
+    font-variant-numeric: tabular-nums;
+  }
+  .rank-table tbody tr { transition: background-color 120ms ease; }
+  .rank-table tbody tr:hover { background: var(--surface-hover); }
+  .rank-table tbody tr.is-self {
+    background: rgba(187, 247, 2, 0.065);
+  }
+  .rank-table tbody tr.is-self:hover {
+    background: rgba(187, 247, 2, 0.11);
+  }
+  .rank-table tbody tr:last-child td { border-bottom: 0; }
+
+  .rk-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 6px;
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 12.5px;
+    color: var(--mute);
+    background: rgba(246, 241, 231, 0.04);
+  }
+  .rk-num.top1 { background: rgba(232, 184, 74, 0.22); color: #f6d57f; font-weight: 600; }
+  .rk-num.top2 { background: rgba(197, 205, 200, 0.2); color: #e2e8e5; font-weight: 600; }
+  .rk-num.top3 { background: rgba(205, 138, 92, 0.22); color: #e8b08a; font-weight: 600; }
+
+  .rk-addr-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rk-addr {
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 13px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .rk-addr:hover {
+    color: var(--filament-bright);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .rk-copy {
+    border: 0;
+    background: transparent;
+    color: var(--dim);
+    padding: 3px;
+    border-radius: 4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    opacity: 0.65;
+    transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease;
+  }
+  .rk-copy:hover {
+    opacity: 1;
+    color: var(--ink);
+    background: var(--surface-hover);
+  }
+  .rk-self-tag {
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(187, 247, 2, 0.16);
+    color: var(--brand);
+    border: 1px solid rgba(187, 247, 2, 0.34);
+  }
+  .rk-pool-tag {
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    background: var(--sea-soft);
+    color: var(--sea);
+    border: 1px solid rgba(143, 208, 196, 0.36);
+  }
+
+  .rk-mono {
+    font-family: "Spline Sans Mono", ui-monospace, monospace;
+    font-size: 13px;
+  }
+  .rk-sub {
+    display: block;
+    font-size: 11.5px;
+    color: var(--dim);
+    margin-top: 2px;
+  }
+  .rk-share {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    min-width: 82px;
+  }
+  .rk-share-bar {
+    width: 82px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(246, 241, 231, 0.08);
+    overflow: hidden;
+  }
+  .rk-share-bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--sea), var(--filament));
+  }
+  .rk-empty {
+    padding: 36px 16px;
+    text-align: center;
+    color: var(--dim);
+    font-size: 13.5px;
+  }
+
   /* ── Responsive ── */
   @media (max-width: 1080px) {
     .poolstats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .rank-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 980px) {
     .shell { grid-template-columns: 1fr; }
@@ -1663,6 +2097,16 @@
     </div>
 
     <p class="toast" id="toast" role="status"></p>
+    <div class="view-nav" id="viewNav" role="navigation">
+      <button type="button" id="navOverview" data-view="overview" aria-current="page">
+        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span id="navOverviewLabel">总览</span>
+      </button>
+      <button type="button" id="navMiners" data-view="miners">
+        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+        <span id="navMinersLabel">矿工排名</span>
+      </button>
+    </div>
     <nav class="rail-links" id="railLinks"></nav>
     <div class="meta" id="meta"></div>
 
@@ -1681,6 +2125,7 @@
   </aside>
 
   <main>
+    <div id="viewOverview">
     <div class="face">
       <div class="face-top">
         <div>
@@ -1818,6 +2263,82 @@
       </div>
       <pre class="log" id="log"></pre>
     </details>
+    </div>
+
+    <section id="viewMiners" class="rank-page" hidden>
+      <div class="rank-head">
+        <div class="rank-title-wrap">
+          <h2>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+            <span id="rankTitle">全网矿工排名</span>
+          </h2>
+          <p class="rank-sub">
+            <span id="rankSubtitle">基于 Atveno 链上出块与实时难度统计</span>
+            <span class="rank-sync-pill" id="rankSyncPill">—</span>
+          </p>
+        </div>
+        <button type="button" class="rank-refresh" id="rankRefreshBtn">
+          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span id="rankRefreshLabel">刷新</span>
+        </button>
+      </div>
+
+      <div class="rank-progress" id="rankProgressWrap" hidden><i id="rankProgressBar"></i></div>
+
+      <div class="rank-summary">
+        <div class="rank-card">
+          <p class="rc-lab" id="rkLabNetHash">全网估算算力</p>
+          <strong class="rc-val" id="rkNetHash">—</strong>
+          <p class="rc-sub" id="rkNetDiff">—</p>
+        </div>
+        <div class="rank-card">
+          <p class="rc-lab" id="rkLabMiners">全部矿工</p>
+          <strong class="rc-val" id="rkTotalMiners">—</strong>
+          <p class="rc-sub" id="rkActiveMiners">—</p>
+        </div>
+        <div class="rank-card">
+          <p class="rc-lab" id="rkLabHeight">当前链高</p>
+          <strong class="rc-val" id="rkChainHead">—</strong>
+          <p class="rc-sub" id="rkBlockTime">—</p>
+        </div>
+        <div class="rank-card">
+          <p class="rc-lab" id="rkLabIndexed">已统计产出</p>
+          <strong class="rc-val" id="rkTotalAtv">—</strong>
+          <p class="rc-sub" id="rkIndexedSpan">—</p>
+        </div>
+      </div>
+
+      <div class="rank-toolbar">
+        <div class="rank-seg" id="rankWindowSeg" role="group">
+          <button type="button" data-win="1h" aria-pressed="false" id="rkWin1h">近 1 小时</button>
+          <button type="button" data-win="24h" aria-pressed="true" id="rkWin24h">近 24 小时</button>
+          <button type="button" data-win="all" aria-pressed="false" id="rkWinAll">全链累计</button>
+        </div>
+        <div class="rank-search-wrap">
+          <input type="search" class="rank-search" id="rankSearch" placeholder="按矿工地址搜索 (0x...)" autocomplete="off" spellcheck="false" />
+          <span class="rank-count" id="rankCount"></span>
+        </div>
+      </div>
+
+      <div class="rank-table-wrap">
+        <table class="rank-table">
+          <thead>
+            <tr>
+              <th class="sortable" data-sort="rank"><span id="rkThRank">#</span><span class="sort-ind"></span></th>
+              <th><span id="rkThAddr">矿工地址</span></th>
+              <th class="num sortable active" data-sort="hashrate_hps"><span id="rkThHash">算力值</span><span class="sort-ind">▼</span></th>
+              <th class="num sortable" data-sort="share_pct"><span id="rkThShare">算力占比</span><span class="sort-ind"></span></th>
+              <th class="num sortable" data-sort="blocks"><span id="rkThBlocks">已挖区块</span><span class="sort-ind"></span></th>
+              <th class="num sortable" data-sort="atv"><span id="rkThAtv">已挖 ATV</span><span class="sort-ind"></span></th>
+              <th class="num sortable" data-sort="first_seen_ts"><span id="rkThJoined">最早加入时间</span><span class="sort-ind"></span></th>
+            </tr>
+          </thead>
+          <tbody id="rankTbody">
+            <tr><td colspan="7" class="rk-empty" id="rankEmptyRow">正在读取 Atveno 链上区块数据…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -1830,13 +2351,42 @@
       <span id="settingsTitle">设置</span>
     </h2>
     <p class="ledger-note" id="settingsNote"></p>
-    <label>
+    <div class="mode-field">
+      <label for="modeSeg" style="margin-top:12px;">
+        <span class="field-label">
+          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          <span id="labMiningMode">挖矿模式</span>
+        </span>
+      </label>
+      <div class="mode-seg" id="modeSeg" role="group">
+        <button type="button" id="modePoolBtn" data-mode="pool" aria-pressed="true">矿池模式 (Pool)</button>
+        <button type="button" id="modeSoloBtn" data-mode="solo" aria-pressed="false">SOLO 模式</button>
+      </div>
+    </div>
+    <label id="poolUrlWrap">
       <span class="field-label">
         <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
         <span id="labPoolUrl">矿池地址</span>
       </span>
       <input id="setPool" name="pool" autocomplete="off" spellcheck="false">
     </label>
+    <div id="soloFieldsWrap" hidden>
+      <label>
+        <span class="field-label">
+          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span id="labSoloUrl">SOLO Stratum 地址</span>
+        </span>
+        <input id="setSoloUrl" name="solo_url" placeholder="stratum+tcp://127.0.0.1:3333" autocomplete="off" spellcheck="false">
+      </label>
+      <label>
+        <span class="field-label">
+          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/></svg>
+          <span id="labSoloPrefix">SOLO 登录前缀（可选）</span>
+        </span>
+        <input id="setSoloPrefix" name="solo_prefix" placeholder="solo:" maxlength="32" autocomplete="off" spellcheck="false">
+        <p class="settings-hint" id="hintSoloMode"></p>
+      </label>
+    </div>
     <label>
       <span class="field-label">
         <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M16 13h.01"/></svg>
@@ -1939,7 +2489,35 @@ const I18N = {
     start: "启动矿机",
     stop: "关闭矿机",
     settings: "设置",
+    modeField: "挖矿模式",
+    modePool: "矿池模式 (Pool)",
+    modeSolo: "SOLO 模式",
     poolField: "矿池地址",
+    soloUrlField: "SOLO Stratum 地址",
+    soloPrefixField: "SOLO 登录前缀（可选）",
+    soloModeHint: "留空则使用 钱包.矿机名；部分矿池 SOLO 端口可填 solo:。爆块奖励直接进入你的钱包。",
+    bad_mode: "挖矿模式只能选择矿池或 SOLO。",
+    bad_solo_url: "SOLO 地址要以 stratum+tcp:// 或 stratum+ssl:// 开头。",
+    bad_solo_prefix: "SOLO 登录前缀最多 32 位，仅支持字母、数字及 . _ : @ / -。",
+    soloTag: "SOLO",
+    soloModeNote: "SOLO 模式",
+    soloExpected: "预计出块",
+    soloBalance: "钱包余额",
+    soloTotal: "SOLO 累计产出",
+    soloBlocksStat: "SOLO 爆块数",
+    soloOverviewTitle: "SOLO 概览",
+    soloNetHash: "全网估算算力",
+    soloDiff: "当前难度",
+    soloHeight: "当前链高",
+    soloEta: "预计爆块周期",
+    soloSync: "链上同步",
+    soloNoFee: "0% 矿池抽水",
+    soloDirect: "直发钱包",
+    soloBlocksTitle: "我的 SOLO 爆块",
+    soloNoBlocks: "暂未检索到该钱包的 SOLO 爆块记录。",
+    soloLedgerNote: "以下为链上检索到的该钱包 SOLO 爆块记录，整块奖励直接发往挖矿钱包。",
+    soloLedgerEmpty: "暂未检索到该钱包的 SOLO 爆块记录。",
+    explorerOpen: "在浏览器查看",
     walletField: "挖矿钱包地址",
     workerField: "矿机名称",
     engineField: "挖矿引擎",
@@ -2050,6 +2628,41 @@ const I18N = {
     poolOpen: "在矿池打开",
     poolApi: "矿池接口",
     synced: "同步",
+    navOverview: "总览",
+    navMiners: "矿工排名",
+    rankTitle: "全网矿工排名",
+    rankSubtitle: "基于 Atveno 链上出块与实时难度统计",
+    rankRefresh: "刷新",
+    rkNetHash: "全网估算算力",
+    rkMiners: "全部矿工",
+    rkHeight: "当前链高",
+    rkIndexed: "已统计产出",
+    rkWin1h: "近 1 小时",
+    rkWin24h: "近 24 小时",
+    rkWinAll: "全链累计",
+    rkSearchPh: "按矿工地址搜索 (0x...)",
+    rkThRank: "排名",
+    rkThAddr: "矿工地址",
+    rkThHash: "算力值",
+    rkThShare: "算力占比",
+    rkThBlocks: "已挖区块",
+    rkThAtv: "已挖 ATV",
+    rkThJoined: "最早加入时间",
+    rkSelf: "本机",
+    rkCopied: "已复制地址",
+    rkLoading: "正在从 Atveno RPC 同步链上区块…",
+    rkNoMatch: "没有匹配的矿工地址。",
+    rkSyncDone: "全链已同步",
+    rkSyncing: "回溯同步中",
+    rkSyncErr: "RPC 同步异常",
+    rkActiveSub: "当前窗口活跃 {n} 位",
+    rkDiffSub: "当前难度 {d}",
+    rkBtSub: "平均出块 {s}s",
+    rkSpanSub: "已索引 {n} 块 ({p}%)",
+    rkBlocksWinSub: "窗口 {w} / 累计 {t}",
+    rkAtvWinSub: "窗口 {w} / 累计 {t}",
+    rkFirstBlk: "首块 #{h}",
+    rkShowing: "共 {n} 位矿工",
   },
   en: {
     title: "ATVENO miner",
@@ -2065,7 +2678,35 @@ const I18N = {
     start: "Start miner",
     stop: "Stop miner",
     settings: "Settings",
+    modeField: "Mining mode",
+    modePool: "Pool mode",
+    modeSolo: "SOLO mode",
     poolField: "Pool address",
+    soloUrlField: "SOLO Stratum address",
+    soloPrefixField: "SOLO login prefix (optional)",
+    soloModeHint: "Leave blank for wallet.worker, or set a prefix like solo: if your endpoint requires it. Block rewards go directly to your wallet.",
+    bad_mode: "Mining mode must be pool or solo.",
+    bad_solo_url: "SOLO address must start with stratum+tcp:// or stratum+ssl://.",
+    bad_solo_prefix: "SOLO prefix supports up to 32 chars (letters, digits, ., _, :, @, /, -).",
+    soloTag: "SOLO",
+    soloModeNote: "SOLO mode",
+    soloExpected: "Est. block",
+    soloBalance: "Wallet balance",
+    soloTotal: "SOLO mined",
+    soloBlocksStat: "SOLO blocks",
+    soloOverviewTitle: "SOLO overview",
+    soloNetHash: "Network hashrate",
+    soloDiff: "Difficulty",
+    soloHeight: "Chain height",
+    soloEta: "Est. time to block",
+    soloSync: "Chain sync",
+    soloNoFee: "0% pool fee",
+    soloDirect: "Direct to wallet",
+    soloBlocksTitle: "My SOLO blocks",
+    soloNoBlocks: "No SOLO blocks found for this wallet yet.",
+    soloLedgerNote: "On-chain SOLO blocks mined by this wallet. Full block rewards are credited directly to your wallet.",
+    soloLedgerEmpty: "No SOLO blocks found for this wallet yet.",
+    explorerOpen: "Open in explorer",
     walletField: "Mining wallet",
     workerField: "Miner name",
     engineField: "Mining engine",
@@ -2176,6 +2817,41 @@ const I18N = {
     poolOpen: "Open on the pool",
     poolApi: "Pool API",
     synced: "Synced",
+    navOverview: "Overview",
+    navMiners: "Miners",
+    rankTitle: "Network Miner Ranking",
+    rankSubtitle: "On-chain blocks & live difficulty from Atveno RPC",
+    rankRefresh: "Refresh",
+    rkNetHash: "Est. network hashrate",
+    rkMiners: "All miners",
+    rkHeight: "Chain height",
+    rkIndexed: "Indexed rewards",
+    rkWin1h: "Last 1h",
+    rkWin24h: "Last 24h",
+    rkWinAll: "All indexed",
+    rkSearchPh: "Search miner address (0x...)",
+    rkThRank: "Rank",
+    rkThAddr: "Miner address",
+    rkThHash: "Hashrate",
+    rkThShare: "Share",
+    rkThBlocks: "Blocks",
+    rkThAtv: "ATV mined",
+    rkThJoined: "First joined",
+    rkSelf: "You",
+    rkCopied: "Address copied",
+    rkLoading: "Syncing on-chain blocks from Atveno RPC…",
+    rkNoMatch: "No matching miner addresses.",
+    rkSyncDone: "Full chain synced",
+    rkSyncing: "Indexing history",
+    rkSyncErr: "RPC sync error",
+    rkActiveSub: "{n} active in window",
+    rkDiffSub: "Difficulty {d}",
+    rkBtSub: "Avg block {s}s",
+    rkSpanSub: "{n} blocks indexed ({p}%)",
+    rkBlocksWinSub: "Win {w} / Total {t}",
+    rkAtvWinSub: "Win {w} / Total {t}",
+    rkFirstBlk: "Block #{h}",
+    rkShowing: "{n} miners",
   },
 };
 
@@ -2298,6 +2974,15 @@ function renderOutputErrors(s) {
   $("logErrorBody").textContent = lines.join("\n\n");
 }
 
+function fmtDuration(seconds) {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s <= 0) return "—";
+  if (s < 60) return Math.round(s) + (lang === "zh" ? " 秒" : "s");
+  if (s < 3600) return (s / 60).toFixed(1).replace(/\.0$/, "") + (lang === "zh" ? " 分钟" : "m");
+  if (s < 86400) return (s / 3600).toFixed(1).replace(/\.0$/, "") + (lang === "zh" ? " 小时" : "h");
+  return (s / 86400).toFixed(1).replace(/\.0$/, "") + (lang === "zh" ? " 天" : "d");
+}
+
 function applyChrome() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.title = t("title");
@@ -2309,7 +2994,13 @@ function applyChrome() {
   $("stopLabel").textContent = t("stop");
   $("settingsBtn").setAttribute("aria-label", t("settings"));
   $("settingsTitle").textContent = t("settings");
+  $("labMiningMode").textContent = t("modeField");
+  $("modePoolBtn").textContent = t("modePool");
+  $("modeSoloBtn").textContent = t("modeSolo");
   $("labPoolUrl").textContent = t("poolField");
+  $("labSoloUrl").textContent = t("soloUrlField");
+  $("labSoloPrefix").textContent = t("soloPrefixField");
+  $("hintSoloMode").textContent = t("soloModeHint");
   $("labWallet").textContent = t("walletField");
   $("labWorker").textContent = t("workerField");
   $("labEngine").textContent = t("engineField");
@@ -2335,6 +3026,27 @@ function applyChrome() {
   $("labLog").textContent = t("log");
   $("logErrBadgeText").textContent = t("errOutput");
   $("logErrorClear").textContent = t("clear");
+  $("navOverviewLabel").textContent = t("navOverview");
+  $("navMinersLabel").textContent = t("navMiners");
+  $("rankTitle").textContent = t("rankTitle");
+  $("rankSubtitle").textContent = t("rankSubtitle");
+  $("rankRefreshLabel").textContent = t("rankRefresh");
+  $("rkLabNetHash").textContent = t("rkNetHash");
+  $("rkLabMiners").textContent = t("rkMiners");
+  $("rkLabHeight").textContent = t("rkHeight");
+  $("rkLabIndexed").textContent = t("rkIndexed");
+  $("rkWin1h").textContent = t("rkWin1h");
+  $("rkWin24h").textContent = t("rkWin24h");
+  $("rkWinAll").textContent = t("rkWinAll");
+  $("rankSearch").placeholder = t("rkSearchPh");
+  $("rkThRank").textContent = t("rkThRank");
+  $("rkThAddr").textContent = t("rkThAddr");
+  $("rkThHash").textContent = t("rkThHash");
+  $("rkThShare").textContent = t("rkThShare");
+  $("rkThBlocks").textContent = t("rkThBlocks");
+  $("rkThAtv").textContent = t("rkThAtv");
+  $("rkThJoined").textContent = t("rkThJoined");
+  if (rankData) renderMinersPage();
   $("liveBadgeText").textContent = (last && last.miner_running) ? t("live") : t("standby");
   $("railLinks").innerHTML = LINKS.map(([key, href, cls]) =>
     '<a class="' + cls + '" href="' + href + '" target="_blank" rel="noreferrer">' +
@@ -2503,15 +3215,16 @@ function stamp(iso) {
 
 function renderLedger() {
   if ($("ledger").hidden || !last) return;
-  $("ledgerTitle").textContent = t("total");
-  $("ledgerNote").textContent = t("ledgerNote");
+  const isSolo = last.mining_mode === "solo";
+  $("ledgerTitle").textContent = isSolo ? t("soloTotal") : t("total");
+  $("ledgerNote").textContent = isSolo ? t("soloLedgerNote") : t("ledgerNote");
   $("ledgerClose").textContent = t("close");
   $("colTime").textContent = t("colTime");
   $("colHeight").textContent = t("colHeight");
   $("colAmount").textContent = t("colAmount");
   const list = last.rewards || [];
   if (!list.length) {
-    $("ledgerBody").innerHTML = '<tr><td class="empty" colspan="3">' + esc(t("ledgerEmpty")) + "</td></tr>";
+    $("ledgerBody").innerHTML = '<tr><td class="empty" colspan="3">' + esc(isSolo ? t("soloLedgerEmpty") : t("ledgerEmpty")) + "</td></tr>";
     return;
   }
   $("ledgerBody").innerHTML = list.map((row) => {
@@ -2627,7 +3340,8 @@ function renderBlocks(s) {
   const freshSet = new Set(fresh.map((block) => block.height));
   const keep = box.scrollTop;
   if (!list.length) {
-    box.innerHTML = '<li class="empty">' + ICONS.block + "<span>" + esc(t("noBlocks")) + "</span></li>";
+    const emptyMsg = s.mining_mode === "solo" ? t("soloNoBlocks") : t("noBlocks");
+    box.innerHTML = '<li class="empty">' + ICONS.block + "<span>" + esc(emptyMsg) + "</span></li>";
     return;
   }
   box.innerHTML = list.map((block) => {
@@ -2653,6 +3367,38 @@ function ageText(seconds) {
 }
 
 function renderPool(s) {
+  const isSolo = s.mining_mode === "solo";
+  if (isSolo) {
+    const solo = s.solo || {};
+    $("labPool").textContent = t("soloOverviewTitle");
+    $("labMiners").textContent = t("soloNetHash");
+    $("labWorkers").textContent = t("soloDiff");
+    $("labPoolRate").textContent = t("soloHeight");
+    $("labPoolAvg").textContent = t("soloEta");
+    $("labPoolStatus").textContent = t("soloSync");
+    const netRate = fmtHps(solo.network_hashrate_hps);
+    $("poolMiners").textContent = solo.network_hashrate_hps == null ? "—" : netRate.num + " " + netRate.unit;
+    $("poolWorkers").textContent = solo.difficulty ? fmtCompactNum(solo.difficulty) : "—";
+    $("poolRate").textContent = solo.chain_head ? "#" + Number(solo.chain_head).toLocaleString() : "—";
+    $("poolAvg").textContent = solo.expected_block_seconds ? fmtDuration(solo.expected_block_seconds) : "—";
+    const syncText = solo.sync_error
+      ? t("rkSyncErr")
+      : (solo.fully_synced ? t("rkSyncDone") : (solo.progress_pct != null ? solo.progress_pct + "%" : t("rkSyncing")));
+    $("poolStatus").textContent = syncText;
+    $("poolStatus").className = solo.sync_error ? "bad" : (solo.fully_synced ? "ok" : "");
+    const chips = [];
+    if (solo.avg_block_time_s) chips.push('<span class="pool-chip">' + ICONS.clock + "<span>" + esc(t("rkBtSub").replace("{s}", solo.avg_block_time_s)) + "</span></span>");
+    chips.push('<span class="pool-chip">' + ICONS.percent + "<span>" + esc(t("soloNoFee")) + "</span></span>");
+    chips.push('<span class="pool-chip">' + ICONS.wallet + "<span>" + esc(t("soloDirect")) + "</span></span>");
+    $("poolMeta").innerHTML = chips.join("");
+    return;
+  }
+  $("labPool").textContent = t("poolTitle");
+  $("labMiners").textContent = t("miners");
+  $("labWorkers").textContent = t("workers");
+  $("labPoolRate").textContent = t("poolRate");
+  $("labPoolAvg").textContent = t("poolAvg");
+  $("labPoolStatus").textContent = t("poolStatus");
   const net = s.network;
   const blank = () => {
     $("poolMiners").textContent = "—";
@@ -2717,25 +3463,46 @@ function render(s) {
   prevRateText = rate.num;
   rateEl.textContent = rate.num;
   $("unit").textContent = rate.unit;
-  const poolH = s.pool && s.pool.current_hashrate_hps;
-  const poolTxt = poolH == null ? "" : t("poolEst") + " " + fmtHps(poolH).num + " " + fmtHps(poolH).unit;
+  const isSolo = s.mining_mode === "solo";
+  const solo = s.solo || {};
+  const poolH = !isSolo && s.pool && s.pool.current_hashrate_hps;
+  const poolTxt = poolH == null || poolH === false ? "" : t("poolEst") + " " + fmtHps(poolH).num + " " + fmtHps(poolH).unit;
+  const soloTxt = isSolo
+    ? (t("soloModeNote") + (solo.expected_block_seconds ? " · " + t("soloExpected") + " " + fmtDuration(solo.expected_block_seconds) : ""))
+    : "";
   const sourceKey = SOURCE[s.hashrate_source];
   const rateLabel = s.hashrate_hps == null ? t(on ? "noRate" : "stopped") : (sourceKey ? t(sourceKey) : "");
   const bits = [
     rateLabel,
-    poolTxt,
+    isSolo ? soloTxt : poolTxt,
     s.uptime ? t("uptime") + " " + s.uptime : "",
   ].filter(Boolean);
   $("rateNote").textContent = bits.join(" · ");
   drawSpark(s.history || [], s.hashrate_24h || null);
   renderSubworkers(s);
   const pool = s.pool || {};
-  $("spend").textContent = pool.spendable_atv == null ? "—" : pool.spendable_atv + " ATV";
-  $("creditNum").textContent = pool.total_atv == null ? "—" : pool.total_atv;
-  $("creditUnit").hidden = pool.total_atv == null;
-  $("shares24").textContent = pool.valid_share_count_24h == null ? "—" : String(pool.valid_share_count_24h);
+  if (isSolo) {
+    $("labSpend").textContent = t("soloBalance");
+    $("labTotal").textContent = t("soloTotal");
+    $("labShares").textContent = t("soloBlocksStat");
+    $("labBlocks").textContent = t("soloBlocksTitle");
+    $("spend").textContent = solo.balance_atv == null ? "—" : solo.balance_atv + " ATV";
+    $("creditNum").textContent = solo.total_atv == null ? "—" : solo.total_atv;
+    $("creditUnit").hidden = solo.total_atv == null;
+    $("shares24").textContent = solo.blocks_total == null ? "—" : (solo.blocks_total + (solo.blocks_24h ? " (24h: " + solo.blocks_24h + ")" : ""));
+    $("paynote").textContent = "";
+  } else {
+    $("labSpend").textContent = t("spend");
+    $("labTotal").textContent = t("total");
+    $("labShares").textContent = t("shares");
+    $("labBlocks").textContent = t("blocksTitle");
+    $("spend").textContent = pool.spendable_atv == null ? "—" : pool.spendable_atv + " ATV";
+    $("creditNum").textContent = pool.total_atv == null ? "—" : pool.total_atv;
+    $("creditUnit").hidden = pool.total_atv == null;
+    $("shares24").textContent = pool.valid_share_count_24h == null ? "—" : String(pool.valid_share_count_24h);
+    $("paynote").textContent = pool.payment_blocked ? t("hold") : (pool.frozen ? t("frozen") : "");
+  }
   $("session").textContent = s.accepted == null ? "—" : s.accepted + " / " + (s.rejected == null ? 0 : s.rejected);
-  $("paynote").textContent = pool.payment_blocked ? t("hold") : (pool.frozen ? t("frozen") : "");
   renderPool(s);
   renderBlocks(s);
   renderLedger();
@@ -2761,10 +3528,14 @@ function render(s) {
   const wallet = s.wallet || "";
   const short = wallet ? wallet.slice(0, 6) + "…" + wallet.slice(-4) : "";
   const rows = [];
-  rows.push('<div class="meta-row">' + ICONS.worker + "<span><b>" + esc(s.worker || "") + "</b> · " + esc(s.threads || "") + " " + esc(t("threads")) + "</span></div>");
-  rows.push('<div class="meta-row">' + ICONS.link + '<span class="meta-url" title="' + esc(s.pool_url || "") + '">' + esc(s.pool_url || "") + "</span></div>");
+  const modeBadge = isSolo ? '<span class="mode-badge">' + esc(t("soloTag")) + "</span>" : "";
+  const displayUrl = s.active_url || s.pool_url || "";
+  rows.push('<div class="meta-row">' + ICONS.worker + "<span>" + modeBadge + "<b>" + esc(s.worker || "") + "</b> · " + esc(s.threads || "") + " " + esc(t("threads")) + "</span></div>");
+  rows.push('<div class="meta-row">' + ICONS.link + '<span class="meta-url" title="' + esc(displayUrl) + '">' + esc(displayUrl) + "</span></div>");
   if (wallet) {
-    rows.push('<div class="meta-row">' + ICONS.wallet + '<a class="wallet" href="https://k7pool.com/address/' + esc(wallet) + '" target="_blank" rel="noreferrer">' + esc(short) + " · " + esc(t("poolOpen")) + "</a></div>");
+    const walletHref = isSolo ? ("https://scan.atveno.ai/address/" + esc(wallet)) : ("https://k7pool.com/address/" + esc(wallet));
+    const walletLinkTxt = isSolo ? t("explorerOpen") : t("poolOpen");
+    rows.push('<div class="meta-row">' + ICONS.wallet + '<a class="wallet" href="' + walletHref + '" target="_blank" rel="noreferrer">' + esc(short) + " · " + esc(walletLinkTxt) + "</a></div>");
   }
   if (s.error) {
     const errText = say(s.error) === s.error ? s.error : say(s.error);
@@ -2902,6 +3673,15 @@ async function actWorker(workerId, action) {
 }
 
 let draftWorkers = [];
+let draftMode = "pool";
+
+function syncModeFields() {
+  const isSolo = draftMode === "solo";
+  $("modePoolBtn").setAttribute("aria-pressed", isSolo ? "false" : "true");
+  $("modeSoloBtn").setAttribute("aria-pressed", isSolo ? "true" : "false");
+  $("poolUrlWrap").hidden = isSolo;
+  $("soloFieldsWrap").hidden = !isSolo;
+}
 
 function renderWorkerRows() {
   const engines = (last && last.engines) || [];
@@ -2926,9 +3706,13 @@ function renderWorkerRows() {
 
 function openSettings() {
   if (!last) return;
+  draftMode = last.mining_mode === "solo" ? "solo" : "pool";
   $("setPool").value = last.pool_url || "";
+  $("setSoloUrl").value = last.solo_url || "";
+  $("setSoloPrefix").value = last.solo_login_prefix || "";
   $("setWallet").value = last.wallet || "";
   $("setWorker").value = last.worker || "";
+  syncModeFields();
   const engines = last.engines || [];
   const hasPlugins = engines.length > 1;
   $("singleWorkerFields").hidden = hasPlugins;
@@ -2968,7 +3752,7 @@ function openSettings() {
   $("settingsNote").textContent = live ? t("settingsRunning") : t("settingsIdle");
   $("settingsError").textContent = "";
   $("settings").hidden = false;
-  $("setPool").focus();
+  (draftMode === "solo" ? $("setSoloUrl") : $("setPool")).focus();
 }
 
 function closeSettings() {
@@ -2983,7 +3767,10 @@ async function saveSettings() {
     const engines = (last && last.engines) || [];
     const hasPlugins = engines.length > 1;
     const payload = {
+      mining_mode: draftMode,
       pool_url: $("setPool").value.trim(),
+      solo_url: $("setSoloUrl").value.trim(),
+      solo_login_prefix: $("setSoloPrefix").value.trim(),
       wallet: $("setWallet").value.trim(),
     };
     const live = !!(last && last.miner_running);
@@ -3005,7 +3792,10 @@ async function saveSettings() {
       if (spec.supports_intensity) payload.intensity = $("setIntensity").value;
       const nextThreads = payload.threads === "" ? null : Number(payload.threads);
       const changed = !!last && (
+        payload.mining_mode !== (last.mining_mode || "pool") ||
         payload.pool_url !== last.pool_url ||
+        payload.solo_url !== (last.solo_url || "") ||
+        payload.solo_login_prefix !== (last.solo_login_prefix || "") ||
         payload.wallet !== last.wallet ||
         payload.worker !== (last.worker || "") ||
         (nextThreads != null && String(nextThreads) !== String(last.threads))
@@ -3076,6 +3866,12 @@ $("workerRows").addEventListener("click", (event) => {
 
 $("start").onclick = () => act("start");
 $("stop").onclick = () => act("stop");
+$("modeSeg").addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-mode]");
+  if (!btn) return;
+  draftMode = btn.dataset.mode === "solo" ? "solo" : "pool";
+  syncModeFields();
+});
 $("setEngine").onchange = () => syncEngineFields();
 $("setIntensity").oninput = () => { $("setIntensityVal").textContent = $("setIntensity").value; };
 $("meters").addEventListener("click", (event) => {
@@ -3104,8 +3900,243 @@ $("logErrorClear").onclick = () => {
   renderOutputErrors(last);
   if ($("toast").classList.contains("err")) showToast("", false);
 };
+let currentView = "overview";
+let rankWindow = "24h";
+let rankSort = { key: "hashrate_hps", dir: "desc" };
+let rankQuery = "";
+let rankData = null;
+let rankTimer = null;
+let rankFetching = false;
+
+function fmtShortAddr(addr) {
+  if (!addr || addr.length < 14) return addr || "—";
+  return addr.slice(0, 8) + "…" + addr.slice(-6);
+}
+
+function fmtCompactNum(n) {
+  if (n == null || Number.isNaN(Number(n))) return "—";
+  const v = Number(n);
+  if (v >= 1e12) return (v / 1e12).toFixed(2) + "T";
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + "G";
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
+  return v.toLocaleString();
+}
+
+function fmtAtv(v) {
+  if (v == null || Number.isNaN(Number(v))) return "—";
+  const n = Number(v);
+  if (n >= 1000) return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  if (n >= 10) return n.toLocaleString(undefined, { maximumFractionDigits: 3 });
+  return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
+}
+
+function fmtJoinedTime(ts) {
+  if (!ts) return "—";
+  const d = new Date(Number(ts) * 1000);
+  if (Number.isNaN(d.getTime())) return "—";
+  const pad = (x) => String(x).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+
+function fmtHpsInline(hps) {
+  if (hps == null || Number.isNaN(Number(hps))) return "—";
+  if (Number(hps) <= 0) return "0 H/s";
+  const f = fmtHps(hps);
+  return f.num + " " + f.unit;
+}
+
+function renderMinersPage() {
+  if (!rankData) return;
+  const s = rankData.summary || {};
+  const miners = Array.isArray(rankData.miners) ? rankData.miners : [];
+  const win = rankData.window || rankWindow;
+
+  $("rkNetHash").textContent = fmtHpsInline(s.network_hashrate_hps);
+  $("rkNetDiff").textContent = s.difficulty ? t("rkDiffSub").replace("{d}", fmtCompactNum(s.difficulty)) : "—";
+  $("rkTotalMiners").textContent = s.total_miners != null ? Number(s.total_miners).toLocaleString() : "—";
+  $("rkActiveMiners").textContent = t("rkActiveSub").replace("{n}", Number(s.active_miners_window || 0).toLocaleString());
+  $("rkChainHead").textContent = s.chain_head ? "#" + Number(s.chain_head).toLocaleString() : "—";
+  $("rkBlockTime").textContent = s.avg_block_time_s ? t("rkBtSub").replace("{s}", s.avg_block_time_s) : "—";
+  $("rkTotalAtv").textContent = s.total_atv_indexed != null ? fmtAtv(s.total_atv_indexed) + " ATV" : "—";
+  $("rkIndexedSpan").textContent = t("rkSpanSub")
+    .replace("{n}", Number(s.indexed_blocks || 0).toLocaleString())
+    .replace("{p}", s.progress_pct != null ? s.progress_pct : 0);
+
+  const pill = $("rankSyncPill");
+  pill.classList.remove("done", "busy", "err");
+  if (s.error) {
+    pill.classList.add("err");
+    pill.textContent = t("rkSyncErr");
+    pill.title = s.error;
+  } else if (s.fully_synced) {
+    pill.classList.add("done");
+    pill.textContent = t("rkSyncDone") + " · 100%";
+    pill.title = s.rpc_url || "";
+  } else {
+    pill.classList.add("busy");
+    pill.textContent = t("rkSyncing") + " " + (s.progress_pct != null ? s.progress_pct : 0) + "%";
+    pill.title = (s.oldest_indexed && s.head_indexed) ? ("#" + s.oldest_indexed + " – #" + s.head_indexed) : "";
+  }
+
+  const progWrap = $("rankProgressWrap");
+  if (!s.fully_synced && s.chain_head > 0) {
+    progWrap.hidden = false;
+    $("rankProgressBar").style.width = Math.max(1, Math.min(100, Number(s.progress_pct || 0))) + "%";
+  } else {
+    progWrap.hidden = true;
+  }
+
+  const q = rankQuery.trim().toLowerCase();
+  const filtered = q
+    ? miners.filter((m) => m.address.toLowerCase().includes(q) || (m.label && m.label.toLowerCase().includes(q)))
+    : miners.slice();
+  const key = rankSort.key;
+  const mul = rankSort.dir === "asc" ? 1 : -1;
+  filtered.sort((a, b) => {
+    let va, vb;
+    if (key === "blocks") {
+      va = win === "all" ? a.blocks_total : a.blocks_window;
+      vb = win === "all" ? b.blocks_total : b.blocks_window;
+      if (va === vb) { va = a.blocks_total; vb = b.blocks_total; }
+    } else if (key === "atv") {
+      va = win === "all" ? a.atv_total : a.atv_window;
+      vb = win === "all" ? b.atv_total : b.atv_window;
+      if (va === vb) { va = a.atv_total; vb = b.atv_total; }
+    } else if (key === "first_seen_ts") {
+      va = a.first_seen_ts || 0;
+      vb = b.first_seen_ts || 0;
+    } else {
+      va = a[key] == null ? -1 : Number(a[key]);
+      vb = b[key] == null ? -1 : Number(b[key]);
+    }
+    if (va !== vb) return (va - vb) * mul;
+    return (a.rank || 0) - (b.rank || 0);
+  });
+
+  $("rankCount").textContent = t("rkShowing").replace("{n}", filtered.length.toLocaleString());
+
+  document.querySelectorAll(".rank-table th.sortable").forEach((th) => {
+    const active = th.dataset.sort === rankSort.key;
+    th.classList.toggle("active", active);
+    const ind = th.querySelector(".sort-ind");
+    if (ind) ind.textContent = active ? (rankSort.dir === "asc" ? "▲" : "▼") : "";
+  });
+
+  const tbody = $("rankTbody");
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="rk-empty">' + esc(miners.length ? t("rkNoMatch") : t("rkLoading")) + "</td></tr>";
+    return;
+  }
+
+  const maxShare = Math.max(1, ...filtered.map((m) => Number(m.share_pct || 0)));
+  const copySvg = '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  tbody.innerHTML = filtered.map((m) => {
+    const rkCls = m.rank === 1 ? " top1" : m.rank === 2 ? " top2" : m.rank === 3 ? " top3" : "";
+    const barW = Math.min(100, (Number(m.share_pct || 0) / maxShare) * 100).toFixed(1);
+    const blocksPrimary = Number(m.blocks_total || 0).toLocaleString();
+    const blocksSub = win !== "all"
+      ? t("rkBlocksWinSub").replace("{w}", Number(m.blocks_window || 0).toLocaleString()).replace("{t}", blocksPrimary)
+      : "";
+    const atvPrimary = fmtAtv(m.atv_total);
+    const atvSub = win !== "all"
+      ? t("rkAtvWinSub").replace("{w}", fmtAtv(m.atv_window)).replace("{t}", atvPrimary)
+      : "";
+    const firstBlkSub = m.first_block ? t("rkFirstBlk").replace("{h}", Number(m.first_block).toLocaleString()) : "";
+    return '<tr class="' + (m.is_self ? "is-self" : "") + '">' +
+      '<td><span class="rk-num' + rkCls + '">' + m.rank + "</span></td>" +
+      '<td><div class="rk-addr-cell">' +
+        '<a class="rk-addr" href="' + esc(m.explorer_url) + '" target="_blank" rel="noreferrer" title="' + esc(m.address) + '">' + esc(fmtShortAddr(m.address)) + "</a>" +
+        '<button type="button" class="rk-copy" data-copy="' + esc(m.address) + '" aria-label="Copy">' + copySvg + "</button>" +
+        (m.label ? '<span class="rk-pool-tag">' + esc(m.label) + "</span>" : "") +
+        (m.is_self ? '<span class="rk-self-tag">' + esc(t("rkSelf")) + "</span>" : "") +
+      "</div></td>" +
+      '<td class="num rk-mono">' + esc(fmtHpsInline(m.hashrate_hps)) + "</td>" +
+      '<td class="num"><div class="rk-share"><span class="rk-mono">' + Number(m.share_pct || 0).toFixed(2) + '%</span><span class="rk-share-bar"><i style="width:' + barW + '%"></i></span></div></td>' +
+      '<td class="num"><span class="rk-mono">' + esc(blocksPrimary) + "</span>" + (blocksSub ? '<span class="rk-sub">' + esc(blocksSub) + "</span>" : "") + "</td>" +
+      '<td class="num"><span class="rk-mono">' + esc(atvPrimary) + " ATV</span>" + (atvSub ? '<span class="rk-sub">' + esc(atvSub) + "</span>" : "") + "</td>" +
+      '<td class="num"><span class="rk-mono">' + esc(fmtJoinedTime(m.first_seen_ts)) + "</span>" + (firstBlkSub ? '<span class="rk-sub">' + esc(firstBlkSub) + "</span>" : "") + "</td>" +
+    "</tr>";
+  }).join("");
+}
+
+async function fetchMinersRanking(forceSpin) {
+  if (rankFetching) return;
+  rankFetching = true;
+  if (forceSpin) $("rankRefreshBtn").classList.add("spinning");
+  try {
+    const res = await fetch("/api/miners?window=" + encodeURIComponent(rankWindow), { cache: "no-store" });
+    if (res.ok) {
+      rankData = await res.json();
+      renderMinersPage();
+    }
+  } catch (e) {
+  } finally {
+    rankFetching = false;
+    $("rankRefreshBtn").classList.remove("spinning");
+  }
+}
+
+function switchView(name, updateHash) {
+  currentView = name === "miners" ? "miners" : "overview";
+  $("viewOverview").hidden = currentView !== "overview";
+  $("viewMiners").hidden = currentView !== "miners";
+  $("navOverview").setAttribute("aria-current", currentView === "overview" ? "page" : "false");
+  $("navMiners").setAttribute("aria-current", currentView === "miners" ? "page" : "false");
+  if (updateHash !== false) {
+    const targetHash = currentView === "miners" ? "#miners" : "";
+    if (location.hash !== targetHash) history.replaceState(null, "", targetHash || location.pathname);
+  }
+  if (rankTimer) { clearInterval(rankTimer); rankTimer = null; }
+  if (currentView === "miners") {
+    fetchMinersRanking(true);
+    rankTimer = setInterval(() => fetchMinersRanking(false), 5000);
+  }
+}
+
+$("navOverview").onclick = () => switchView("overview");
+$("navMiners").onclick = () => switchView("miners");
+$("rankRefreshBtn").onclick = () => {
+  fetch("/api/miners/sync", { method: "POST", body: "{}" }).catch(() => {});
+  fetchMinersRanking(true);
+};
+$("rankWindowSeg").addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-win]");
+  if (!btn) return;
+  rankWindow = btn.dataset.win;
+  $("rankWindowSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+  fetchMinersRanking(true);
+});
+$("rankSearch").addEventListener("input", (event) => {
+  rankQuery = event.target.value || "";
+  renderMinersPage();
+});
+document.querySelector(".rank-table thead").addEventListener("click", (event) => {
+  const th = event.target.closest("th.sortable");
+  if (!th) return;
+  const k = th.dataset.sort;
+  if (rankSort.key === k) {
+    rankSort.dir = rankSort.dir === "desc" ? "asc" : "desc";
+  } else {
+    rankSort = { key: k, dir: (k === "rank" || k === "first_seen_ts") ? "asc" : "desc" };
+  }
+  renderMinersPage();
+});
+$("rankTbody").addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-copy]");
+  if (!btn) return;
+  const addr = btn.dataset.copy || "";
+  if (navigator.clipboard && addr) {
+    navigator.clipboard.writeText(addr).then(() => showToast(t("rkCopied"), false)).catch(() => {});
+  }
+});
+window.addEventListener("hashchange", () => {
+  switchView(location.hash === "#miners" ? "miners" : "overview", false);
+});
+
 bindSparkHover();
 applyChrome();
+if (location.hash === "#miners") switchView("miners", false);
 
 const source = new EventSource("/api/events");
 source.onmessage = (ev) => {

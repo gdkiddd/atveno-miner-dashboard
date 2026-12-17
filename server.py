@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """本机 ATVENO 挖矿监控。只监听 127.0.0.1。"""
 
+import concurrent.futures
 import json
 import os
 import queue
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -109,6 +111,30 @@ DASH_REPO = "https://github.com/gdkiddd/atveno-miner-dashboard"
 POOL_URL_RE = re.compile(r"^stratum\+(?:tcp|ssl)://[A-Za-z0-9._:-]+(?::\d+)?(?:/[^\s]*)?$")
 WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 WORKER_RE = re.compile(r"^[A-Za-z0-9._-]{1,48}$")
+SOLO_PREFIX_RE = re.compile(r"^[A-Za-z0-9._:@/-]{0,32}$")
+
+
+def mining_mode():
+    raw = str(CONFIG.get("mining_mode") or "pool").strip().lower()
+    return "solo" if raw == "solo" else "pool"
+
+
+def active_stratum_url():
+    if mining_mode() == "solo":
+        solo_url = str(CONFIG.get("solo_url") or "").strip()
+        if solo_url:
+            return solo_url
+    return str(CONFIG.get("pool_url") or "").strip()
+
+
+def build_worker_login(worker_name):
+    wallet = str(CONFIG.get("wallet") or "").strip()
+    base = f"{wallet}.{worker_name}" if wallet else str(CONFIG.get("login") or "")
+    if mining_mode() == "solo":
+        prefix = str(CONFIG.get("solo_login_prefix") or "").strip()
+        if prefix and not base.startswith(prefix):
+            return prefix + base
+    return base
 
 GUEST_PY = r"""
 import json, os, urllib.request
@@ -179,9 +205,14 @@ STATE = {
     "rejected": None,
     "invalid": None,
     "uptime": None,
+    "mining_mode": "solo" if str(CONFIG.get("mining_mode") or "").strip().lower() == "solo" else "pool",
     "pool_url": CONFIG["pool_url"],
+    "solo_url": str(CONFIG.get("solo_url") or ""),
+    "solo_login_prefix": str(CONFIG.get("solo_login_prefix") or ""),
+    "active_url": str(CONFIG.get("solo_url") or CONFIG["pool_url"]) if str(CONFIG.get("mining_mode") or "").strip().lower() == "solo" else CONFIG["pool_url"],
     "wallet": CONFIG["wallet"],
     "worker": CONFIG["worker"],
+    "solo": None,
     "miner_version": None,
     "dashboard_version": DASH_VERSION,
     "dashboard_repo": DASH_REPO,
@@ -204,6 +235,7 @@ HASHRATE_24H_PATH = ROOT / "hashrate-24h.json"
 HASHRATE_24H = None
 HASHRATE_24H_SAVED_AT = 0.0
 POOL_CACHE = {"at": 0, "data": None, "error": None}
+SOLO_BAL_CACHE = {"at": 0, "wallet": None, "wei": None, "error": None}
 NETWORK_CACHE = {"at": 0, "data": None, "error": None}
 SITE_CACHE = {"at": 0, "data": None}
 BLOCK_CACHE = {"at": 0, "data": None, "raw": None, "error": None}
@@ -212,6 +244,21 @@ LEDGER = None
 LEDGER_WAIT = False
 MINER_VERSION = None
 EXPLORER = "https://scan.atveno.ai"
+ATVENO_RPC_URL = str(CONFIG.get("rpc_url") or "https://rpc-testnet.atveno.ai").strip()
+MINERS_INDEX_PATH = ROOT / "miners-index.json"
+MINERS_LOCK = threading.Lock()
+MINERS_INDEX = None
+MINERS_SYNC_STARTED = False
+MINERS_SYNCING = False
+MINERS_ERROR = None
+MINERS_LAST_ACCESS = 0.0
+MINERS_SAVED_AT = 0.0
+MINERS_WAKE = threading.Event()
+DIFFICULTY_CALLDATA = "0x4460005260206000f3"
+KNOWN_MINER_LABELS = {
+    "0x255f0a372e43d5a73b893f99311762c91e354b58": {"label": "K7Pool", "type": "pool"},
+    "0x9b33713d2e0cef44f403e8ba1876b015233291ab": {"label": "K7Pool", "type": "pool"},
+}
 GPU_CACHE = {"at": 0, "device": None, "renderer": None, "name": "GPU"}
 
 
@@ -857,17 +904,125 @@ def collect_worker(w):
     }
 
 
+def fetch_wallet_balance(wallet):
+    addr = str(wallet or "").strip().lower()
+    if not WALLET_RE.fullmatch(addr):
+        return None, None
+    now = time.time()
+    if (
+        SOLO_BAL_CACHE["wallet"] == addr
+        and now - SOLO_BAL_CACHE["at"] < 15
+        and (SOLO_BAL_CACHE["wei"] is not None or SOLO_BAL_CACHE["error"])
+    ):
+        return SOLO_BAL_CACHE["wei"], SOLO_BAL_CACHE["error"]
+    try:
+        res = atveno_rpc(
+            {"jsonrpc": "2.0", "id": 1, "method": "eth_getBalance", "params": [addr, "latest"]},
+            timeout=10,
+        )
+        hex_val = res.get("result") if isinstance(res, dict) else None
+        wei = int(hex_val, 16) if hex_val else 0
+        SOLO_BAL_CACHE.update({"at": now, "wallet": addr, "wei": wei, "error": None})
+    except Exception as exc:
+        prev = SOLO_BAL_CACHE["wei"] if SOLO_BAL_CACHE["wallet"] == addr else None
+        SOLO_BAL_CACHE.update({"at": now, "wallet": addr, "wei": prev, "error": str(exc)})
+    return SOLO_BAL_CACHE["wei"], SOLO_BAL_CACHE["error"]
+
+
+def build_solo_snapshot(hashrate_hps):
+    ensure_miners_sync_started()
+    wallet = str(CONFIG.get("wallet") or "").strip().lower()
+    bal_wei, bal_err = fetch_wallet_balance(wallet)
+    idx = load_miners_index()
+    with MINERS_LOCK:
+        chain_head = int(idx.get("chain_head") or 0)
+        head_indexed = int(idx.get("head_indexed") or 0)
+        oldest_indexed = int(idx.get("oldest_indexed") or 0)
+        difficulty = int(idx.get("difficulty") or 0)
+        avg_bt = float(idx.get("avg_block_time_s") or 11.0)
+        miner_row = dict((idx.get("miners") or {}).get(wallet) or {})
+        recent = list(idx.get("recent") or [])
+        syncing = MINERS_SYNCING
+        sync_error = MINERS_ERROR
+
+    indexed_blocks = (head_indexed - oldest_indexed + 1) if (head_indexed >= oldest_indexed > 0) else 0
+    progress_pct = round(min(100.0, (indexed_blocks / chain_head) * 100.0), 2) if chain_head > 0 else 0.0
+    fully_synced = (oldest_indexed == 1 and head_indexed > 0)
+    net_hps = round(difficulty / avg_bt) if (difficulty > 0 and avg_bt > 0) else None
+    expected_sec = None
+    if difficulty > 0 and hashrate_hps and hashrate_hps > 0:
+        expected_sec = round(difficulty / float(hashrate_hps))
+
+    latest_ts = recent[-1][1] if recent else int(time.time())
+    cutoff_24h = latest_ts - 86400
+    my_recent = [r for r in recent if r[2] == wallet]
+    my_24h = [r for r in my_recent if r[1] >= cutoff_24h]
+    blocks_24h = len(my_24h)
+    wei_24h = sum(int(r[3]) for r in my_24h)
+
+    blocks_total = int(miner_row.get("blocks") or 0)
+    total_wei = int(miner_row.get("reward_wei") or 0)
+
+    recent_blocks = []
+    solo_rewards = []
+    for h, ts, _addr, rw_str in reversed(my_recent[-30:]):
+        iso_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(ts)))
+        confirms = max(0, chain_head - int(h)) if chain_head >= int(h) else None
+        recent_blocks.append({
+            "height": int(h),
+            "hash": None,
+            "found_at": iso_ts,
+            "status": "Confirmed",
+            "reward_atv": wei_atv(rw_str),
+            "confirmations": confirms,
+            "url": f"{EXPLORER}/block/{int(h)}",
+        })
+        solo_rewards.append({
+            "heights": [int(h)],
+            "found_at": iso_ts,
+            "credited_at": iso_ts,
+            "amount_atv": wei_atv(rw_str, places=8),
+        })
+
+    return {
+        "balance_atv": wei_atv(bal_wei) if bal_wei is not None else None,
+        "balance_error": bal_err,
+        "blocks_total": blocks_total,
+        "blocks_24h": blocks_24h,
+        "total_atv": wei_atv(total_wei) if blocks_total > 0 or fully_synced else "0",
+        "atv_24h": wei_atv(wei_24h) if blocks_24h > 0 else "0",
+        "difficulty": difficulty,
+        "network_hashrate_hps": net_hps,
+        "chain_head": chain_head,
+        "avg_block_time_s": avg_bt,
+        "expected_block_seconds": expected_sec,
+        "syncing": syncing,
+        "fully_synced": fully_synced,
+        "progress_pct": progress_pct,
+        "sync_error": sync_error,
+        "recent_blocks": recent_blocks,
+        "rewards": solo_rewards,
+    }
+
+
 def collect_once():
     workers_cfg = configured_workers()
     multi = len(workers_cfg) > 1
+    mode = mining_mode()
     eng = workers_cfg[0]["eng"]
     backend = eng["backend"]
     host = host_stats()
     gpu = gpu_stats()
-    pool, pool_error = fetch_pool()
-    network, network_error = fetch_network()
-    blocks, blocks_error = fetch_blocks()
-    rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
+    if mode == "solo":
+        pool, pool_error = None, None
+        network, network_error = None, None
+        blocks, blocks_error = [], None
+        rewards = []
+    else:
+        pool, pool_error = fetch_pool()
+        network, network_error = fetch_network()
+        blocks, blocks_error = fetch_blocks()
+        rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
 
     results = [collect_worker(w) for w in workers_cfg]
     primary = results[0]
@@ -919,6 +1074,13 @@ def collect_once():
         HISTORY.append({"t": int(time.time()), "hps": 0})
         del HISTORY[:-180]
     stats_24h = record_hashrate_24h(hashrate)
+
+    solo_view = None
+    if mode == "solo":
+        solo_view = build_solo_snapshot(hashrate)
+        blocks = solo_view["recent_blocks"]
+        blocks_error = solo_view["sync_error"]
+        rewards = solo_view["rewards"]
 
     pool_view = None
     if pool:
@@ -990,9 +1152,14 @@ def collect_once():
                 "rejected": rejected,
                 "invalid": invalid,
                 "uptime": uptime,
+                "mining_mode": mode,
                 "pool_url": CONFIG["pool_url"],
+                "solo_url": str(CONFIG.get("solo_url") or ""),
+                "solo_login_prefix": str(CONFIG.get("solo_login_prefix") or ""),
+                "active_url": active_stratum_url(),
                 "wallet": CONFIG["wallet"],
                 "worker": CONFIG["worker"],
+                "solo": solo_view,
                 "threads": params["threads"],
                 "intensity": params["intensity"],
                 "threads_config": params["threads_config"],
@@ -1193,11 +1360,11 @@ def start_native_worker(w, eng=None):
         return "already_running"
     folder = log_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    wallet = str(CONFIG.get("wallet") or "").strip()
-    login = f"{wallet}.{w['name']}" if wallet else str(CONFIG.get("login") or "")
+    target_url = active_stratum_url()
+    login = build_worker_login(w["name"])
     command = [
         eng["miner_bin"],
-        "--pool-url", CONFIG["pool_url"],
+        "--pool-url", target_url,
         "--pool-login", login,
         "--cpu", str(int(w["threads"])),
         "--status-bind", w["status_bind"],
@@ -1249,11 +1416,13 @@ def start_guest(eng=None):
     probe = shell_script(f"pgrep -x {name} >/dev/null && echo RUNNING || echo STOPPED", timeout=15, eng=eng)
     if "RUNNING" in probe.stdout:
         return "already_running"
+    target_url = active_stratum_url()
+    login = build_worker_login(str(CONFIG.get("worker") or "worker").strip())
     command = (
         'mkdir -p "$HOME/atveno" && cd "$HOME/atveno" && '
         f"nohup {shlex.quote(eng['miner_bin'])} "
-        f"--pool-url {shlex.quote(CONFIG['pool_url'])} "
-        f"--pool-login {shlex.quote(CONFIG['login'])} "
+        f"--pool-url {shlex.quote(target_url)} "
+        f"--pool-login {shlex.quote(login)} "
         f"--cpu {int(CONFIG['threads'])} "
         f"--status-bind {shlex.quote(CONFIG['status_bind'])} "
         "> miner.log 2>&1 & echo STARTED"
@@ -1279,11 +1448,47 @@ def stop_guest(eng=None):
     return "stopped" if "KILLED" in result.stdout else "not_running"
 
 
-def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, engine=None, workers=None):
-    pool_url = str(pool_url or "").strip()
+def apply_settings(
+    pool_url,
+    wallet,
+    threads=None,
+    intensity=None,
+    worker=None,
+    engine=None,
+    workers=None,
+    mode=None,
+    solo_url=None,
+    solo_login_prefix=None,
+):
+    new_mode = mining_mode()
+    if mode is not None and str(mode).strip() != "":
+        cand_mode = str(mode).strip().lower()
+        if cand_mode not in ("pool", "solo"):
+            return "bad_mode"
+        new_mode = cand_mode
+
+    pool_url = str(pool_url if pool_url is not None else CONFIG.get("pool_url") or "").strip()
+    new_solo_url = str(solo_url if solo_url is not None else CONFIG.get("solo_url") or "").strip()
+    new_solo_prefix = str(
+        solo_login_prefix if solo_login_prefix is not None else CONFIG.get("solo_login_prefix") or ""
+    ).strip()
     wallet = str(wallet or "").strip()
-    if not POOL_URL_RE.fullmatch(pool_url):
-        return "bad_pool"
+
+    if new_mode == "pool":
+        if not POOL_URL_RE.fullmatch(pool_url):
+            return "bad_pool"
+        if new_solo_url and not POOL_URL_RE.fullmatch(new_solo_url):
+            return "bad_solo_url"
+    else:
+        if not POOL_URL_RE.fullmatch(new_solo_url):
+            return "bad_solo_url"
+        if pool_url and not POOL_URL_RE.fullmatch(pool_url):
+            return "bad_pool"
+        if not pool_url:
+            pool_url = str(CONFIG.get("pool_url") or "").strip()
+
+    if not SOLO_PREFIX_RE.fullmatch(new_solo_prefix):
+        return "bad_solo_prefix"
     if not WALLET_RE.fullmatch(wallet):
         return "bad_wallet"
     engines = load_engines()
@@ -1390,7 +1595,11 @@ def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, 
             new_intensity = base_int
 
     previous = CONFIG.get("wallet")
-    CONFIG["pool_url"] = pool_url
+    CONFIG["mining_mode"] = new_mode
+    if pool_url:
+        CONFIG["pool_url"] = pool_url
+    CONFIG["solo_url"] = new_solo_url
+    CONFIG["solo_login_prefix"] = new_solo_prefix
     CONFIG["wallet"] = wallet
     CONFIG["worker"] = new_worker
     CONFIG["threads"] = new_threads
@@ -1405,20 +1614,21 @@ def apply_settings(pool_url, wallet, threads=None, intensity=None, worker=None, 
             CONFIG["workers"] = new_workers_list
         else:
             CONFIG.pop("workers", None)
-    CONFIG["login"] = f"{wallet}.{new_worker}"
+    CONFIG["login"] = build_worker_login(new_worker)
     api = str(CONFIG.get("pool_api") or "")
     CONFIG["pool_api"] = re.sub(r"/address/0x[0-9a-fA-F]{40}", "/address/" + wallet, api, count=1)
     target = ROOT / "config.json"
-    mode = 0o600
+    mode_bits = 0o600
     try:
-        mode = os.stat(target).st_mode & 0o777
+        mode_bits = os.stat(target).st_mode & 0o777
     except OSError:
         pass
     tmp = target.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(CONFIG, ensure_ascii=False, indent=2) + "\n")
-    os.chmod(tmp, mode)
+    os.chmod(tmp, mode_bits)
     tmp.replace(target)
     POOL_CACHE["at"] = 0
+    SOLO_BAL_CACHE["at"] = 0
     if wallet != previous:
         global LEDGER
         LEDGER = {"total_wei": None, "seen": [], "rows": []}
@@ -1484,6 +1694,450 @@ def stop_miner(eng=None, worker_id=None):
     return "stopped" if stopped_any else "not_running"
 
 
+def _empty_miners_index():
+    return {
+        "version": 1,
+        "rpc_url": ATVENO_RPC_URL,
+        "chain_head": 0,
+        "head_indexed": 0,
+        "oldest_indexed": 0,
+        "difficulty": 0,
+        "avg_block_time_s": 11.0,
+        "updated_at": 0,
+        "miners": {},
+        "recent": [],
+    }
+
+
+def load_miners_index():
+    global MINERS_INDEX
+    with MINERS_LOCK:
+        if MINERS_INDEX is not None:
+            return MINERS_INDEX
+        data = None
+        if MINERS_INDEX_PATH.is_file():
+            try:
+                loaded = json.loads(MINERS_INDEX_PATH.read_text())
+                if isinstance(loaded, dict) and loaded.get("version") == 1 and isinstance(loaded.get("miners"), dict):
+                    data = loaded
+            except Exception:
+                data = None
+        if data is None:
+            data = _empty_miners_index()
+        data.setdefault("recent", [])
+        data.setdefault("miners", {})
+        data["rpc_url"] = ATVENO_RPC_URL
+        MINERS_INDEX = data
+        return MINERS_INDEX
+
+
+def save_miners_index(force=False):
+    global MINERS_SAVED_AT
+    now = time.time()
+    if not force and now - MINERS_SAVED_AT < 12.0:
+        return
+    with MINERS_LOCK:
+        if MINERS_INDEX is None:
+            return
+        payload = json.dumps(MINERS_INDEX, separators=(",", ":"))
+    try:
+        tmp = MINERS_INDEX_PATH.with_suffix(".json.tmp")
+        tmp.write_text(payload)
+        tmp.replace(MINERS_INDEX_PATH)
+        MINERS_SAVED_AT = now
+    except OSError:
+        pass
+
+
+def atveno_rpc(payload, timeout=18):
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    curl_bin = shutil.which("curl")
+    last_err = None
+    for attempt in range(3):
+        try:
+            if curl_bin:
+                proc = subprocess.run(
+                    [
+                        curl_bin, "-sS", "--max-time", str(timeout),
+                        "-X", "POST",
+                        "-H", "Content-Type: application/json",
+                        "-H", "User-Agent: atveno-miner-dashboard/0.4",
+                        "--data-binary", "@-",
+                        ATVENO_RPC_URL,
+                    ],
+                    input=body,
+                    capture_output=True,
+                    timeout=timeout + 4,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError((proc.stderr or b"curl_failed").decode("utf-8", "replace").strip())
+                return json.loads(proc.stdout.decode("utf-8"))
+            req = urllib.request.Request(
+                ATVENO_RPC_URL,
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "atveno-miner-dashboard/0.4",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            last_err = exc
+            if attempt < 2:
+                time.sleep(0.45 * (attempt + 1))
+    raise RuntimeError(f"RPC error: {last_err}")
+
+
+def fetch_chain_head_and_difficulty():
+    res = atveno_rpc([
+        {"jsonrpc": "2.0", "id": 1, "method": "eth_blockNumber", "params": []},
+        {"jsonrpc": "2.0", "id": 2, "method": "eth_call", "params": [{"data": DIFFICULTY_CALLDATA}, "latest"]},
+    ], timeout=12)
+    by_id = {item.get("id"): item for item in res if isinstance(item, dict)}
+    head_hex = (by_id.get(1) or {}).get("result")
+    diff_hex = (by_id.get(2) or {}).get("result")
+    if not head_hex:
+        raise RuntimeError("eth_blockNumber empty")
+    head = int(head_hex, 16)
+    diff = int(diff_hex, 16) if diff_hex and diff_hex != "0x" else 0
+    return head, diff
+
+
+def fetch_block_batch(heights):
+    """按批（<=20 块）从 Atveno RPC 拉取区块头和精确区块奖励。"""
+    if not heights:
+        return []
+    req = [
+        {"jsonrpc": "2.0", "id": idx, "method": "eth_getBlockByNumber", "params": [hex(h), False]}
+        for idx, h in enumerate(heights)
+    ]
+    res = atveno_rpc(req, timeout=18)
+    by_id = {item.get("id"): item.get("result") for item in res if isinstance(item, dict)}
+    blocks = []
+    for idx, h in enumerate(heights):
+        b = by_id.get(idx)
+        if not isinstance(b, dict):
+            continue
+        miner = str(b.get("miner") or "").strip().lower()
+        bhash = str(b.get("hash") or "").strip()
+        ts_hex = b.get("timestamp")
+        if not miner or not bhash or not ts_hex:
+            continue
+        blocks.append((h, int(ts_hex, 16), miner, bhash))
+    if not blocks:
+        return []
+
+    # 同一衰减周期内每块奖励精确相同；先查首尾两块，若一致则整批复用，否则逐块查询。
+    probe_indices = [0] if len(blocks) == 1 else [0, len(blocks) - 1]
+    probe_req = [
+        {"jsonrpc": "2.0", "id": i, "method": "eth_getBlockReward", "params": [blocks[i][3]]}
+        for i in probe_indices
+    ]
+    probe_res = atveno_rpc(probe_req, timeout=15)
+    probe_map = {}
+    for item in probe_res:
+        if isinstance(item, dict) and isinstance(item.get("result"), dict):
+            rw_hex = item["result"].get("minerReward")
+            if rw_hex:
+                probe_map[item.get("id")] = int(rw_hex, 16)
+
+    if len(probe_indices) == 1 and 0 in probe_map:
+        rewards = [probe_map[0]]
+    elif len(probe_indices) == 2 and 0 in probe_map and (len(blocks) - 1) in probe_map and probe_map[0] == probe_map[len(blocks) - 1]:
+        rewards = [probe_map[0]] * len(blocks)
+    else:
+        full_req = [
+            {"jsonrpc": "2.0", "id": i, "method": "eth_getBlockReward", "params": [b[3]]}
+            for i, b in enumerate(blocks)
+        ]
+        full_res = atveno_rpc(full_req, timeout=18)
+        full_map = {}
+        for item in full_res:
+            if isinstance(item, dict) and isinstance(item.get("result"), dict):
+                rw_hex = item["result"].get("minerReward")
+                if rw_hex:
+                    full_map[item.get("id")] = int(rw_hex, 16)
+        fallback = probe_map.get(0) or probe_map.get(len(blocks) - 1) or 0
+        rewards = [full_map.get(i, fallback) for i in range(len(blocks))]
+
+    return [(b[0], b[1], b[2], rewards[i]) for i, b in enumerate(blocks)]
+
+
+def fetch_blocks_parallel(heights, max_workers=6):
+    if not heights:
+        return []
+    chunks = [heights[i:i + 20] for i in range(0, len(heights), 20)]
+    results = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(chunks))) as ex:
+        futs = [ex.submit(fetch_block_batch, ch) for ch in chunks]
+        for fut in concurrent.futures.as_completed(futs):
+            rows = fut.result()
+            if rows:
+                results.extend(rows)
+    results.sort(key=lambda x: x[0])
+    return results
+
+
+def merge_indexed_blocks(rows, direction, chain_head=None, difficulty=None):
+    """将新抓取的连续区块合并到 MINERS_INDEX，绝不重复计数。"""
+    idx = load_miners_index()
+    with MINERS_LOCK:
+        if chain_head is not None and chain_head > idx.get("chain_head", 0):
+            idx["chain_head"] = chain_head
+        if difficulty:
+            idx["difficulty"] = difficulty
+
+        cur_head = int(idx.get("head_indexed") or 0)
+        cur_oldest = int(idx.get("oldest_indexed") or 0)
+        miners = idx["miners"]
+        recent = idx["recent"]
+        recent_heights = {r[0] for r in recent}
+
+        accepted = []
+        for h, ts, miner, rw_wei in rows:
+            if cur_head > 0 and cur_oldest > 0:
+                if direction == "forward" and h <= cur_head:
+                    continue
+                if direction == "backward" and h >= cur_oldest:
+                    continue
+            accepted.append((h, ts, miner, rw_wei))
+
+        if accepted:
+            for h, ts, miner, rw_wei in accepted:
+                m = miners.get(miner)
+                if m is None:
+                    miners[miner] = {
+                        "blocks": 1,
+                        "reward_wei": str(rw_wei),
+                        "first_block": h,
+                        "first_ts": ts,
+                        "last_block": h,
+                        "last_ts": ts,
+                    }
+                else:
+                    m["blocks"] = int(m.get("blocks", 0)) + 1
+                    m["reward_wei"] = str(int(m.get("reward_wei", "0")) + rw_wei)
+                    if h < int(m.get("first_block") or h):
+                        m["first_block"] = h
+                        m["first_ts"] = ts
+                    if h > int(m.get("last_block") or 0):
+                        m["last_block"] = h
+                        m["last_ts"] = ts
+                if h not in recent_heights:
+                    recent.append([h, ts, miner, str(rw_wei)])
+                    recent_heights.add(h)
+
+            min_h = accepted[0][0]
+            max_h = accepted[-1][0]
+            if cur_head == 0 or cur_oldest == 0:
+                idx["oldest_indexed"] = min_h
+                idx["head_indexed"] = max_h
+            else:
+                idx["oldest_indexed"] = min(cur_oldest, min_h)
+                idx["head_indexed"] = max(cur_head, max_h)
+
+            recent.sort(key=lambda x: x[0])
+            latest_ts = recent[-1][1] if recent else int(time.time())
+            cutoff = latest_ts - 90000  # 保留 25 小时窗口供 1h / 24h 精确计算
+            if len(recent) > 400:
+                idx["recent"] = [r for r in recent if r[1] >= cutoff] or recent[-300:]
+
+            # 用最近最多 300 个块精确估算平均出块时间
+            sample = idx["recent"][-300:]
+            if len(sample) >= 2:
+                span_b = sample[-1][0] - sample[0][0]
+                span_t = sample[-1][1] - sample[0][1]
+                if span_b > 0 and span_t > 0:
+                    idx["avg_block_time_s"] = round(span_t / span_b, 2)
+
+        idx["updated_at"] = int(time.time())
+
+
+def miners_sync_loop():
+    global MINERS_SYNCING, MINERS_ERROR
+    idx = load_miners_index()
+    while True:
+        try:
+            with MINERS_LOCK:
+                cur_head = int(idx.get("head_indexed") or 0)
+                cur_oldest = int(idx.get("oldest_indexed") or 0)
+                last_access = MINERS_LAST_ACCESS
+
+            fully_synced = (cur_oldest == 1 and cur_head > 0)
+            recently_viewed = (time.time() - last_access) < 120.0
+
+            if fully_synced and not recently_viewed:
+                MINERS_SYNCING = False
+                MINERS_WAKE.wait(timeout=15.0)
+                MINERS_WAKE.clear()
+                continue
+
+            MINERS_SYNCING = True
+            head, diff = fetch_chain_head_and_difficulty()
+            MINERS_ERROR = None
+
+            if cur_head == 0 or cur_oldest == 0:
+                # 首次冷启动：先快扫最新 300 块（约 3~4 秒即可出首屏排名）
+                start_h = max(1, head - 299)
+                rows = fetch_blocks_parallel(list(range(start_h, head + 1)), max_workers=6)
+                merge_indexed_blocks(rows, "init", chain_head=head, difficulty=diff)
+                save_miners_index(force=True)
+                continue
+
+            # 1) 追最新链头（增量）
+            if head > cur_head:
+                # 若离线太久，单次最多追 400 块，避免阻塞响应
+                end_h = min(head, cur_head + 400)
+                rows = fetch_blocks_parallel(list(range(cur_head + 1, end_h + 1)), max_workers=6)
+                merge_indexed_blocks(rows, "forward", chain_head=head, difficulty=diff)
+                save_miners_index()
+                if end_h < head:
+                    continue
+            else:
+                merge_indexed_blocks([], "forward", chain_head=head, difficulty=diff)
+
+            # 2) 向后回溯历史区块直到区块 1
+            with MINERS_LOCK:
+                cur_oldest = int(idx.get("oldest_indexed") or 0)
+            if cur_oldest > 1:
+                back_start = max(1, cur_oldest - 360)
+                back_end = cur_oldest - 1
+                rows = fetch_blocks_parallel(list(range(back_start, back_end + 1)), max_workers=6)
+                merge_indexed_blocks(rows, "backward", chain_head=head, difficulty=diff)
+                save_miners_index(force=(back_start == 1))
+                time.sleep(0.15)
+                continue
+
+            MINERS_SYNCING = False
+            save_miners_index()
+            MINERS_WAKE.wait(timeout=15.0)
+            MINERS_WAKE.clear()
+        except Exception as exc:
+            MINERS_ERROR = str(exc)
+            MINERS_SYNCING = False
+            MINERS_WAKE.wait(timeout=5.0)
+            MINERS_WAKE.clear()
+
+
+def ensure_miners_sync_started():
+    global MINERS_SYNC_STARTED, MINERS_LAST_ACCESS
+    MINERS_LAST_ACCESS = time.time()
+    load_miners_index()
+    if not MINERS_SYNC_STARTED:
+        MINERS_SYNC_STARTED = True
+        threading.Thread(target=miners_sync_loop, daemon=True).start()
+    MINERS_WAKE.set()
+
+
+def build_miners_ranking(window="24h"):
+    ensure_miners_sync_started()
+    win = str(window or "24h").strip().lower()
+    if win not in ("1h", "24h", "all"):
+        win = "24h"
+    self_wallet = str(CONFIG.get("wallet") or "").strip().lower()
+    idx = load_miners_index()
+    with MINERS_LOCK:
+        chain_head = int(idx.get("chain_head") or 0)
+        head_indexed = int(idx.get("head_indexed") or 0)
+        oldest_indexed = int(idx.get("oldest_indexed") or 0)
+        difficulty = int(idx.get("difficulty") or 0)
+        avg_bt = float(idx.get("avg_block_time_s") or 11.0)
+        updated_at = int(idx.get("updated_at") or 0)
+        miners_map = dict(idx.get("miners") or {})
+        recent = list(idx.get("recent") or [])
+        syncing = MINERS_SYNCING
+        sync_error = MINERS_ERROR
+
+    indexed_blocks = (head_indexed - oldest_indexed + 1) if (head_indexed >= oldest_indexed > 0) else 0
+    progress_pct = round(min(100.0, (indexed_blocks / chain_head) * 100.0), 2) if chain_head > 0 else 0.0
+    fully_synced = (oldest_indexed == 1 and head_indexed > 0)
+    net_hps = round(difficulty / avg_bt) if (difficulty > 0 and avg_bt > 0) else None
+
+    # 窗口统计
+    latest_ts = recent[-1][1] if recent else int(time.time())
+    win_blocks_by_miner = {}
+    win_wei_by_miner = {}
+    if win == "all":
+        window_total_blocks = sum(int(m.get("blocks", 0)) for m in miners_map.values())
+        window_seconds = None
+        for addr, m in miners_map.items():
+            win_blocks_by_miner[addr] = int(m.get("blocks", 0))
+            win_wei_by_miner[addr] = int(m.get("reward_wei", "0"))
+    else:
+        win_sec = 3600 if win == "1h" else 86400
+        cutoff = latest_ts - win_sec
+        in_win = [r for r in recent if r[1] >= cutoff]
+        window_total_blocks = len(in_win)
+        window_seconds = (in_win[-1][1] - in_win[0][1]) if len(in_win) >= 2 else 0
+        for _, _, addr, rw_str in in_win:
+            win_blocks_by_miner[addr] = win_blocks_by_miner.get(addr, 0) + 1
+            win_wei_by_miner[addr] = win_wei_by_miner.get(addr, 0) + int(rw_str)
+
+    total_blocks_indexed = 0
+    total_wei_indexed = 0
+    rows = []
+    for addr, m in miners_map.items():
+        b_tot = int(m.get("blocks", 0))
+        w_tot = int(m.get("reward_wei", "0"))
+        total_blocks_indexed += b_tot
+        total_wei_indexed += w_tot
+        b_win = win_blocks_by_miner.get(addr, 0)
+        w_win = win_wei_by_miner.get(addr, 0)
+        ratio = (b_win / window_total_blocks) if window_total_blocks > 0 else 0.0
+        share_pct = round(ratio * 100.0, 2)
+        est_hps = round(net_hps * ratio) if net_hps is not None else None
+        meta = KNOWN_MINER_LABELS.get(addr) or {}
+        rows.append({
+            "address": addr,
+            "is_self": bool(self_wallet and addr == self_wallet),
+            "label": meta.get("label"),
+            "label_type": meta.get("type"),
+            "hashrate_hps": est_hps,
+            "share_pct": share_pct,
+            "blocks_window": b_win,
+            "blocks_total": b_tot,
+            "atv_window": round(w_win / 1e18, 4),
+            "atv_total": round(w_tot / 1e18, 4),
+            "first_block": m.get("first_block"),
+            "first_seen_ts": m.get("first_ts"),
+            "last_block": m.get("last_block"),
+            "last_seen_ts": m.get("last_ts"),
+            "explorer_url": f"{EXPLORER}/address/{addr}",
+        })
+
+    rows.sort(key=lambda r: (-r["share_pct"], -r["blocks_total"], r["first_seen_ts"] or 0))
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
+
+    active_count = sum(1 for r in rows if r["blocks_window"] > 0)
+    return {
+        "window": win,
+        "summary": {
+            "rpc_url": ATVENO_RPC_URL,
+            "chain_head": chain_head,
+            "head_indexed": head_indexed,
+            "oldest_indexed": oldest_indexed,
+            "indexed_blocks": indexed_blocks,
+            "progress_pct": progress_pct,
+            "fully_synced": fully_synced,
+            "syncing": syncing,
+            "error": sync_error,
+            "difficulty": difficulty,
+            "avg_block_time_s": avg_bt,
+            "network_hashrate_hps": net_hps,
+            "total_miners": len(rows),
+            "active_miners_window": active_count,
+            "window_blocks": window_total_blocks,
+            "window_seconds": window_seconds,
+            "total_blocks_indexed": total_blocks_indexed,
+            "total_atv_indexed": round(total_wei_indexed / 1e18, 2),
+            "updated_at": updated_at,
+        },
+        "miners": rows,
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
@@ -1511,6 +2165,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/snapshot":
             with LOCK:
                 self._json(200, STATE)
+            return
+        if path == "/api/miners":
+            qs = parse_qs(urlparse(self.path).query)
+            win = (qs.get("window") or ["24h"])[0]
+            self._json(200, build_miners_ranking(win))
             return
         if path == "/api/events":
             self.send_response(200)
@@ -1560,6 +2219,9 @@ class Handler(BaseHTTPRequestHandler):
                 payload.get("worker"),
                 payload.get("engine"),
                 payload.get("workers"),
+                payload.get("mining_mode"),
+                payload.get("solo_url"),
+                payload.get("solo_login_prefix"),
             )
             if code != "saved":
                 self._json(400, {"ok": False, "code": code})
@@ -1583,6 +2245,10 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=collect_once, daemon=True).start()
             self._json(200, {"ok": True, "code": "saved_restarted" if restarted else code})
             return
+        if path == "/api/miners/sync":
+            ensure_miners_sync_started()
+            self._json(200, {"ok": True})
+            return
         if path != "/api/miner":
             self._json(404, {"error": "没有这个地址"})
             return
@@ -1604,6 +2270,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    load_miners_index()
     threading.Thread(target=loop, daemon=True).start()
     server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
     print(f"ATVENO 监控台 http://{LISTEN_HOST}:{LISTEN_PORT}", flush=True)

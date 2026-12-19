@@ -2269,9 +2269,130 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "code": code})
 
 
+def _sanitize_cloud_log(line):
+    text = str(line or "")
+    text = re.sub(r"/Users/[^\s\"']+", "[local]", text)
+    text = re.sub(r"/home/[^\s\"']+", "[local]", text)
+    text = re.sub(r"[A-Za-z]:\\Users\\[^\s\"']+", "[local]", text)
+    return text[:400]
+
+
+def _cloud_report_cfg():
+    url = str(os.environ.get("ATVENO_CLOUD_URL") or CONFIG.get("cloud_report_url") or "").strip()
+    token = str(os.environ.get("ATVENO_CLOUD_TOKEN") or CONFIG.get("cloud_ingest_token") or "").strip()
+    if not url or not token or not url.startswith("https://"):
+        return None, None
+    return url, token
+
+
+def _to_float_or_none(v):
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def build_cloud_snapshot():
+    with LOCK:
+        s = dict(STATE)
+    raw_pool = s.get("pool") if isinstance(s.get("pool"), dict) else None
+    pool = None
+    if raw_pool:
+        pool = {
+            "hashrate": _to_float_or_none(raw_pool.get("current_hashrate_hps")),
+            "pool_hashrate": _to_float_or_none(raw_pool.get("average_hashrate_24h_hps")),
+            "workers": _to_float_or_none(raw_pool.get("online_workers")),
+            "balance_atv": _to_float_or_none(raw_pool.get("total_atv")),
+            "pending_atv": _to_float_or_none(raw_pool.get("reserved_atv")),
+            "paid_atv": _to_float_or_none(raw_pool.get("spendable_atv")),
+            "shares_valid": _to_float_or_none(raw_pool.get("valid_share_count_24h")),
+            "shares_invalid": _to_float_or_none(raw_pool.get("invalid_share_count_24h")),
+        }
+    workers = []
+    for w in (s.get("workers") or [])[:32]:
+        if not isinstance(w, dict):
+            continue
+        workers.append({
+            "id": w.get("id"),
+            "name": w.get("name"),
+            "running": bool(w.get("running")),
+            "hashrate_hps": w.get("hashrate_hps"),
+            "accepted": w.get("accepted"),
+            "rejected": w.get("rejected"),
+            "invalid": w.get("invalid"),
+            "uptime": w.get("uptime"),
+            "threads": w.get("threads"),
+            "mining_mode": w.get("mining_mode") or s.get("mining_mode") or "pool",
+            "error": w.get("error"),
+        })
+    host = s.get("host") if isinstance(s.get("host"), dict) else {}
+    return {
+        "updated_at": s.get("updated_at") or int(time.time()),
+        "miner_running": bool(s.get("miner_running")),
+        "vm_running": bool(s.get("vm_running")),
+        "error": s.get("error"),
+        "mining_mode": s.get("mining_mode") or "pool",
+        "hashrate_hps": s.get("hashrate_hps"),
+        "hashrate_source": s.get("hashrate_source"),
+        "accepted": s.get("accepted"),
+        "rejected": s.get("rejected"),
+        "invalid": s.get("invalid"),
+        "uptime": s.get("uptime"),
+        "wallet": s.get("wallet") or "",
+        "worker": s.get("worker") or "",
+        "threads": s.get("threads"),
+        "cpu_cores": s.get("cpu_cores"),
+        "miner_version": s.get("miner_version"),
+        "dashboard_version": s.get("dashboard_version"),
+        "pool": pool,
+        "pool_error": s.get("pool_error"),
+        "solo": s.get("solo") if isinstance(s.get("solo"), dict) else None,
+        "host": {
+            "cpu_percent": host.get("cpu_percent"),
+            "mem_percent": host.get("mem_percent"),
+            "mem_used_gb": host.get("mem_used_gb"),
+            "mem_total_gb": host.get("mem_total_gb"),
+            "gpu": host.get("gpu") if isinstance(host.get("gpu"), dict) else None,
+        },
+        "hashrate_24h": s.get("hashrate_24h") if isinstance(s.get("hashrate_24h"), dict) else {},
+        "history": (s.get("history") or [])[-120:],
+        "workers": workers,
+        "multi_worker": bool(s.get("multi_worker")),
+        "log_lines": [_sanitize_cloud_log(x) for x in (s.get("log_lines") or [])[-16:]],
+    }
+
+
+def cloud_report_loop():
+    while True:
+        url, token = _cloud_report_cfg()
+        if not url or not token:
+            time.sleep(30)
+            continue
+        try:
+            payload = json.dumps(build_cloud_snapshot(), ensure_ascii=False).encode("utf-8")
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {token}",
+                    "User-Agent": "atveno-miner-dashboard/cloud-reporter",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                resp.read(256)
+        except Exception:
+            pass
+        time.sleep(10)
+
+
 def main():
     load_miners_index()
     threading.Thread(target=loop, daemon=True).start()
+    threading.Thread(target=cloud_report_loop, daemon=True).start()
     server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
     print(f"ATVENO 监控台 http://{LISTEN_HOST}:{LISTEN_PORT}", flush=True)
     server.serve_forever()

@@ -2030,114 +2030,6 @@ def ensure_miners_sync_started():
     MINERS_WAKE.set()
 
 
-def build_miners_ranking(window="24h"):
-    ensure_miners_sync_started()
-    win = str(window or "24h").strip().lower()
-    if win not in ("1h", "24h", "all"):
-        win = "24h"
-    self_wallet = str(CONFIG.get("wallet") or "").strip().lower()
-    idx = load_miners_index()
-    with MINERS_LOCK:
-        chain_head = int(idx.get("chain_head") or 0)
-        head_indexed = int(idx.get("head_indexed") or 0)
-        oldest_indexed = int(idx.get("oldest_indexed") or 0)
-        difficulty = int(idx.get("difficulty") or 0)
-        avg_bt = float(idx.get("avg_block_time_s") or 11.0)
-        updated_at = int(idx.get("updated_at") or 0)
-        miners_map = dict(idx.get("miners") or {})
-        recent = list(idx.get("recent") or [])
-        syncing = MINERS_SYNCING
-        sync_error = MINERS_ERROR
-
-    indexed_blocks = (head_indexed - oldest_indexed + 1) if (head_indexed >= oldest_indexed > 0) else 0
-    progress_pct = round(min(100.0, (indexed_blocks / chain_head) * 100.0), 2) if chain_head > 0 else 0.0
-    fully_synced = (oldest_indexed == 1 and head_indexed > 0)
-    net_hps = round(difficulty / avg_bt) if (difficulty > 0 and avg_bt > 0) else None
-
-    # 窗口统计
-    latest_ts = recent[-1][1] if recent else int(time.time())
-    win_blocks_by_miner = {}
-    win_wei_by_miner = {}
-    if win == "all":
-        window_total_blocks = sum(int(m.get("blocks", 0)) for m in miners_map.values())
-        window_seconds = None
-        for addr, m in miners_map.items():
-            win_blocks_by_miner[addr] = int(m.get("blocks", 0))
-            win_wei_by_miner[addr] = int(m.get("reward_wei", "0"))
-    else:
-        win_sec = 3600 if win == "1h" else 86400
-        cutoff = latest_ts - win_sec
-        in_win = [r for r in recent if r[1] >= cutoff]
-        window_total_blocks = len(in_win)
-        window_seconds = (in_win[-1][1] - in_win[0][1]) if len(in_win) >= 2 else 0
-        for _, _, addr, rw_str in in_win:
-            win_blocks_by_miner[addr] = win_blocks_by_miner.get(addr, 0) + 1
-            win_wei_by_miner[addr] = win_wei_by_miner.get(addr, 0) + int(rw_str)
-
-    total_blocks_indexed = 0
-    total_wei_indexed = 0
-    rows = []
-    for addr, m in miners_map.items():
-        b_tot = int(m.get("blocks", 0))
-        w_tot = int(m.get("reward_wei", "0"))
-        total_blocks_indexed += b_tot
-        total_wei_indexed += w_tot
-        b_win = win_blocks_by_miner.get(addr, 0)
-        w_win = win_wei_by_miner.get(addr, 0)
-        ratio = (b_win / window_total_blocks) if window_total_blocks > 0 else 0.0
-        share_pct = round(ratio * 100.0, 2)
-        est_hps = round(net_hps * ratio) if net_hps is not None else None
-        meta = KNOWN_MINER_LABELS.get(addr) or {}
-        rows.append({
-            "address": addr,
-            "is_self": bool(self_wallet and addr == self_wallet),
-            "label": meta.get("label"),
-            "label_type": meta.get("type"),
-            "hashrate_hps": est_hps,
-            "share_pct": share_pct,
-            "blocks_window": b_win,
-            "blocks_total": b_tot,
-            "atv_window": round(w_win / 1e18, 4),
-            "atv_total": round(w_tot / 1e18, 4),
-            "first_block": m.get("first_block"),
-            "first_seen_ts": m.get("first_ts"),
-            "last_block": m.get("last_block"),
-            "last_seen_ts": m.get("last_ts"),
-            "explorer_url": f"{EXPLORER}/address/{addr}",
-        })
-
-    rows.sort(key=lambda r: (-r["share_pct"], -r["blocks_total"], r["first_seen_ts"] or 0))
-    for i, r in enumerate(rows, 1):
-        r["rank"] = i
-
-    active_count = sum(1 for r in rows if r["blocks_window"] > 0)
-    return {
-        "window": win,
-        "summary": {
-            "rpc_url": ATVENO_RPC_URL,
-            "chain_head": chain_head,
-            "head_indexed": head_indexed,
-            "oldest_indexed": oldest_indexed,
-            "indexed_blocks": indexed_blocks,
-            "progress_pct": progress_pct,
-            "fully_synced": fully_synced,
-            "syncing": syncing,
-            "error": sync_error,
-            "difficulty": difficulty,
-            "avg_block_time_s": avg_bt,
-            "network_hashrate_hps": net_hps,
-            "total_miners": len(rows),
-            "active_miners_window": active_count,
-            "window_blocks": window_total_blocks,
-            "window_seconds": window_seconds,
-            "total_blocks_indexed": total_blocks_indexed,
-            "total_atv_indexed": round(total_wei_indexed / 1e18, 2),
-            "updated_at": updated_at,
-        },
-        "miners": rows,
-    }
-
-
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
@@ -2165,11 +2057,6 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/snapshot":
             with LOCK:
                 self._json(200, STATE)
-            return
-        if path == "/api/miners":
-            qs = parse_qs(urlparse(self.path).query)
-            win = (qs.get("window") or ["24h"])[0]
-            self._json(200, build_miners_ranking(win))
             return
         if path == "/api/events":
             self.send_response(200)
@@ -2244,10 +2131,6 @@ class Handler(BaseHTTPRequestHandler):
                     return
             threading.Thread(target=collect_once, daemon=True).start()
             self._json(200, {"ok": True, "code": "saved_restarted" if restarted else code})
-            return
-        if path == "/api/miners/sync":
-            ensure_miners_sync_started()
-            self._json(200, {"ok": True})
             return
         if path != "/api/miner":
             self._json(404, {"error": "没有这个地址"})

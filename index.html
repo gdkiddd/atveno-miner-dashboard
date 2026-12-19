@@ -1623,7 +1623,8 @@
     background: rgba(246, 241, 231, 0.04);
     border: 1px solid var(--line-soft);
   }
-  .view-nav button {
+  .view-nav button,
+  .view-nav a {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1636,9 +1637,11 @@
     font-size: 13px;
     font-weight: 560;
     cursor: pointer;
+    text-decoration: none;
     transition: background-color 160ms var(--ease-out-quart), color 160ms var(--ease-out-quart);
   }
-  .view-nav button:hover {
+  .view-nav button:hover,
+  .view-nav a:hover {
     color: var(--ink);
     background: rgba(246, 241, 231, 0.05);
   }
@@ -2102,10 +2105,11 @@
         <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
         <span id="navOverviewLabel">总览</span>
       </button>
-      <button type="button" id="navMiners" data-view="miners">
-        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+      <a id="navMiners" href="https://atveno.space/miner/" target="_blank" rel="noopener noreferrer" title="https://atveno.space/miner/">
+        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55-.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
         <span id="navMinersLabel">矿工排名</span>
-      </button>
+        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true" style="width:11px;height:11px;opacity:.7"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+      </a>
     </div>
     <nav class="rail-links" id="railLinks"></nav>
     <div class="meta" id="meta"></div>
@@ -2265,80 +2269,7 @@
     </details>
     </div>
 
-    <section id="viewMiners" class="rank-page" hidden>
-      <div class="rank-head">
-        <div class="rank-title-wrap">
-          <h2>
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-            <span id="rankTitle">全网矿工排名</span>
-          </h2>
-          <p class="rank-sub">
-            <span id="rankSubtitle">基于 Atveno 链上出块与实时难度统计</span>
-            <span class="rank-sync-pill" id="rankSyncPill">—</span>
-          </p>
-        </div>
-        <button type="button" class="rank-refresh" id="rankRefreshBtn">
-          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          <span id="rankRefreshLabel">刷新</span>
-        </button>
-      </div>
 
-      <div class="rank-progress" id="rankProgressWrap" hidden><i id="rankProgressBar"></i></div>
-
-      <div class="rank-summary">
-        <div class="rank-card">
-          <p class="rc-lab" id="rkLabNetHash">全网估算算力</p>
-          <strong class="rc-val" id="rkNetHash">—</strong>
-          <p class="rc-sub" id="rkNetDiff">—</p>
-        </div>
-        <div class="rank-card">
-          <p class="rc-lab" id="rkLabMiners">全部矿工</p>
-          <strong class="rc-val" id="rkTotalMiners">—</strong>
-          <p class="rc-sub" id="rkActiveMiners">—</p>
-        </div>
-        <div class="rank-card">
-          <p class="rc-lab" id="rkLabHeight">当前链高</p>
-          <strong class="rc-val" id="rkChainHead">—</strong>
-          <p class="rc-sub" id="rkBlockTime">—</p>
-        </div>
-        <div class="rank-card">
-          <p class="rc-lab" id="rkLabIndexed">已统计产出</p>
-          <strong class="rc-val" id="rkTotalAtv">—</strong>
-          <p class="rc-sub" id="rkIndexedSpan">—</p>
-        </div>
-      </div>
-
-      <div class="rank-toolbar">
-        <div class="rank-seg" id="rankWindowSeg" role="group">
-          <button type="button" data-win="1h" aria-pressed="false" id="rkWin1h">近 1 小时</button>
-          <button type="button" data-win="24h" aria-pressed="true" id="rkWin24h">近 24 小时</button>
-          <button type="button" data-win="all" aria-pressed="false" id="rkWinAll">全链累计</button>
-        </div>
-        <div class="rank-search-wrap">
-          <input type="search" class="rank-search" id="rankSearch" placeholder="按矿工地址搜索 (0x...)" autocomplete="off" spellcheck="false" />
-          <span class="rank-count" id="rankCount"></span>
-        </div>
-      </div>
-
-      <div class="rank-table-wrap">
-        <table class="rank-table">
-          <thead>
-            <tr>
-              <th class="sortable" data-sort="rank"><span id="rkThRank">#</span><span class="sort-ind"></span></th>
-              <th><span id="rkThAddr">矿工地址</span></th>
-              <th class="num sortable active" data-sort="hashrate_hps"><span id="rkThHash">算力值</span><span class="sort-ind">▼</span></th>
-              <th class="num sortable" data-sort="share_pct"><span id="rkThShare">算力占比</span><span class="sort-ind"></span></th>
-              <th class="num sortable" data-sort="blocks"><span id="rkThBlocks">已挖区块</span><span class="sort-ind"></span></th>
-              <th class="num sortable" data-sort="atv"><span id="rkThAtv">已挖 ATV</span><span class="sort-ind"></span></th>
-              <th class="num sortable" data-sort="first_seen_ts"><span id="rkThJoined">最早加入时间</span><span class="sort-ind"></span></th>
-            </tr>
-          </thead>
-          <tbody id="rankTbody">
-            <tr><td colspan="7" class="rk-empty" id="rankEmptyRow">正在读取 Atveno 链上区块数据…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
   </main>
 </div>
 
@@ -3046,7 +2977,6 @@ function applyChrome() {
   $("rkThBlocks").textContent = t("rkThBlocks");
   $("rkThAtv").textContent = t("rkThAtv");
   $("rkThJoined").textContent = t("rkThJoined");
-  if (rankData) renderMinersPage();
   $("liveBadgeText").textContent = (last && last.miner_running) ? t("live") : t("standby");
   $("railLinks").innerHTML = LINKS.map(([key, href, cls]) =>
     '<a class="' + cls + '" href="' + href + '" target="_blank" rel="noreferrer">' +
@@ -3900,243 +3830,8 @@ $("logErrorClear").onclick = () => {
   renderOutputErrors(last);
   if ($("toast").classList.contains("err")) showToast("", false);
 };
-let currentView = "overview";
-let rankWindow = "24h";
-let rankSort = { key: "hashrate_hps", dir: "desc" };
-let rankQuery = "";
-let rankData = null;
-let rankTimer = null;
-let rankFetching = false;
-
-function fmtShortAddr(addr) {
-  if (!addr || addr.length < 14) return addr || "—";
-  return addr.slice(0, 8) + "…" + addr.slice(-6);
-}
-
-function fmtCompactNum(n) {
-  if (n == null || Number.isNaN(Number(n))) return "—";
-  const v = Number(n);
-  if (v >= 1e12) return (v / 1e12).toFixed(2) + "T";
-  if (v >= 1e9) return (v / 1e9).toFixed(2) + "G";
-  if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
-  if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
-  return v.toLocaleString();
-}
-
-function fmtAtv(v) {
-  if (v == null || Number.isNaN(Number(v))) return "—";
-  const n = Number(v);
-  if (n >= 1000) return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  if (n >= 10) return n.toLocaleString(undefined, { maximumFractionDigits: 3 });
-  return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
-}
-
-function fmtJoinedTime(ts) {
-  if (!ts) return "—";
-  const d = new Date(Number(ts) * 1000);
-  if (Number.isNaN(d.getTime())) return "—";
-  const pad = (x) => String(x).padStart(2, "0");
-  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
-}
-
-function fmtHpsInline(hps) {
-  if (hps == null || Number.isNaN(Number(hps))) return "—";
-  if (Number(hps) <= 0) return "0 H/s";
-  const f = fmtHps(hps);
-  return f.num + " " + f.unit;
-}
-
-function renderMinersPage() {
-  if (!rankData) return;
-  const s = rankData.summary || {};
-  const miners = Array.isArray(rankData.miners) ? rankData.miners : [];
-  const win = rankData.window || rankWindow;
-
-  $("rkNetHash").textContent = fmtHpsInline(s.network_hashrate_hps);
-  $("rkNetDiff").textContent = s.difficulty ? t("rkDiffSub").replace("{d}", fmtCompactNum(s.difficulty)) : "—";
-  $("rkTotalMiners").textContent = s.total_miners != null ? Number(s.total_miners).toLocaleString() : "—";
-  $("rkActiveMiners").textContent = t("rkActiveSub").replace("{n}", Number(s.active_miners_window || 0).toLocaleString());
-  $("rkChainHead").textContent = s.chain_head ? "#" + Number(s.chain_head).toLocaleString() : "—";
-  $("rkBlockTime").textContent = s.avg_block_time_s ? t("rkBtSub").replace("{s}", s.avg_block_time_s) : "—";
-  $("rkTotalAtv").textContent = s.total_atv_indexed != null ? fmtAtv(s.total_atv_indexed) + " ATV" : "—";
-  $("rkIndexedSpan").textContent = t("rkSpanSub")
-    .replace("{n}", Number(s.indexed_blocks || 0).toLocaleString())
-    .replace("{p}", s.progress_pct != null ? s.progress_pct : 0);
-
-  const pill = $("rankSyncPill");
-  pill.classList.remove("done", "busy", "err");
-  if (s.error) {
-    pill.classList.add("err");
-    pill.textContent = t("rkSyncErr");
-    pill.title = s.error;
-  } else if (s.fully_synced) {
-    pill.classList.add("done");
-    pill.textContent = t("rkSyncDone") + " · 100%";
-    pill.title = s.rpc_url || "";
-  } else {
-    pill.classList.add("busy");
-    pill.textContent = t("rkSyncing") + " " + (s.progress_pct != null ? s.progress_pct : 0) + "%";
-    pill.title = (s.oldest_indexed && s.head_indexed) ? ("#" + s.oldest_indexed + " – #" + s.head_indexed) : "";
-  }
-
-  const progWrap = $("rankProgressWrap");
-  if (!s.fully_synced && s.chain_head > 0) {
-    progWrap.hidden = false;
-    $("rankProgressBar").style.width = Math.max(1, Math.min(100, Number(s.progress_pct || 0))) + "%";
-  } else {
-    progWrap.hidden = true;
-  }
-
-  const q = rankQuery.trim().toLowerCase();
-  const filtered = q
-    ? miners.filter((m) => m.address.toLowerCase().includes(q) || (m.label && m.label.toLowerCase().includes(q)))
-    : miners.slice();
-  const key = rankSort.key;
-  const mul = rankSort.dir === "asc" ? 1 : -1;
-  filtered.sort((a, b) => {
-    let va, vb;
-    if (key === "blocks") {
-      va = win === "all" ? a.blocks_total : a.blocks_window;
-      vb = win === "all" ? b.blocks_total : b.blocks_window;
-      if (va === vb) { va = a.blocks_total; vb = b.blocks_total; }
-    } else if (key === "atv") {
-      va = win === "all" ? a.atv_total : a.atv_window;
-      vb = win === "all" ? b.atv_total : b.atv_window;
-      if (va === vb) { va = a.atv_total; vb = b.atv_total; }
-    } else if (key === "first_seen_ts") {
-      va = a.first_seen_ts || 0;
-      vb = b.first_seen_ts || 0;
-    } else {
-      va = a[key] == null ? -1 : Number(a[key]);
-      vb = b[key] == null ? -1 : Number(b[key]);
-    }
-    if (va !== vb) return (va - vb) * mul;
-    return (a.rank || 0) - (b.rank || 0);
-  });
-
-  $("rankCount").textContent = t("rkShowing").replace("{n}", filtered.length.toLocaleString());
-
-  document.querySelectorAll(".rank-table th.sortable").forEach((th) => {
-    const active = th.dataset.sort === rankSort.key;
-    th.classList.toggle("active", active);
-    const ind = th.querySelector(".sort-ind");
-    if (ind) ind.textContent = active ? (rankSort.dir === "asc" ? "▲" : "▼") : "";
-  });
-
-  const tbody = $("rankTbody");
-  if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="rk-empty">' + esc(miners.length ? t("rkNoMatch") : t("rkLoading")) + "</td></tr>";
-    return;
-  }
-
-  const maxShare = Math.max(1, ...filtered.map((m) => Number(m.share_pct || 0)));
-  const copySvg = '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-  tbody.innerHTML = filtered.map((m) => {
-    const rkCls = m.rank === 1 ? " top1" : m.rank === 2 ? " top2" : m.rank === 3 ? " top3" : "";
-    const barW = Math.min(100, (Number(m.share_pct || 0) / maxShare) * 100).toFixed(1);
-    const blocksPrimary = Number(m.blocks_total || 0).toLocaleString();
-    const blocksSub = win !== "all"
-      ? t("rkBlocksWinSub").replace("{w}", Number(m.blocks_window || 0).toLocaleString()).replace("{t}", blocksPrimary)
-      : "";
-    const atvPrimary = fmtAtv(m.atv_total);
-    const atvSub = win !== "all"
-      ? t("rkAtvWinSub").replace("{w}", fmtAtv(m.atv_window)).replace("{t}", atvPrimary)
-      : "";
-    const firstBlkSub = m.first_block ? t("rkFirstBlk").replace("{h}", Number(m.first_block).toLocaleString()) : "";
-    return '<tr class="' + (m.is_self ? "is-self" : "") + '">' +
-      '<td><span class="rk-num' + rkCls + '">' + m.rank + "</span></td>" +
-      '<td><div class="rk-addr-cell">' +
-        '<a class="rk-addr" href="' + esc(m.explorer_url) + '" target="_blank" rel="noreferrer" title="' + esc(m.address) + '">' + esc(fmtShortAddr(m.address)) + "</a>" +
-        '<button type="button" class="rk-copy" data-copy="' + esc(m.address) + '" aria-label="Copy">' + copySvg + "</button>" +
-        (m.label ? '<span class="rk-pool-tag">' + esc(m.label) + "</span>" : "") +
-        (m.is_self ? '<span class="rk-self-tag">' + esc(t("rkSelf")) + "</span>" : "") +
-      "</div></td>" +
-      '<td class="num rk-mono">' + esc(fmtHpsInline(m.hashrate_hps)) + "</td>" +
-      '<td class="num"><div class="rk-share"><span class="rk-mono">' + Number(m.share_pct || 0).toFixed(2) + '%</span><span class="rk-share-bar"><i style="width:' + barW + '%"></i></span></div></td>' +
-      '<td class="num"><span class="rk-mono">' + esc(blocksPrimary) + "</span>" + (blocksSub ? '<span class="rk-sub">' + esc(blocksSub) + "</span>" : "") + "</td>" +
-      '<td class="num"><span class="rk-mono">' + esc(atvPrimary) + " ATV</span>" + (atvSub ? '<span class="rk-sub">' + esc(atvSub) + "</span>" : "") + "</td>" +
-      '<td class="num"><span class="rk-mono">' + esc(fmtJoinedTime(m.first_seen_ts)) + "</span>" + (firstBlkSub ? '<span class="rk-sub">' + esc(firstBlkSub) + "</span>" : "") + "</td>" +
-    "</tr>";
-  }).join("");
-}
-
-async function fetchMinersRanking(forceSpin) {
-  if (rankFetching) return;
-  rankFetching = true;
-  if (forceSpin) $("rankRefreshBtn").classList.add("spinning");
-  try {
-    const res = await fetch("/api/miners?window=" + encodeURIComponent(rankWindow), { cache: "no-store" });
-    if (res.ok) {
-      rankData = await res.json();
-      renderMinersPage();
-    }
-  } catch (e) {
-  } finally {
-    rankFetching = false;
-    $("rankRefreshBtn").classList.remove("spinning");
-  }
-}
-
-function switchView(name, updateHash) {
-  currentView = name === "miners" ? "miners" : "overview";
-  $("viewOverview").hidden = currentView !== "overview";
-  $("viewMiners").hidden = currentView !== "miners";
-  $("navOverview").setAttribute("aria-current", currentView === "overview" ? "page" : "false");
-  $("navMiners").setAttribute("aria-current", currentView === "miners" ? "page" : "false");
-  if (updateHash !== false) {
-    const targetHash = currentView === "miners" ? "#miners" : "";
-    if (location.hash !== targetHash) history.replaceState(null, "", targetHash || location.pathname);
-  }
-  if (rankTimer) { clearInterval(rankTimer); rankTimer = null; }
-  if (currentView === "miners") {
-    fetchMinersRanking(true);
-    rankTimer = setInterval(() => fetchMinersRanking(false), 5000);
-  }
-}
-
-$("navOverview").onclick = () => switchView("overview");
-$("navMiners").onclick = () => switchView("miners");
-$("rankRefreshBtn").onclick = () => {
-  fetch("/api/miners/sync", { method: "POST", body: "{}" }).catch(() => {});
-  fetchMinersRanking(true);
-};
-$("rankWindowSeg").addEventListener("click", (event) => {
-  const btn = event.target.closest("button[data-win]");
-  if (!btn) return;
-  rankWindow = btn.dataset.win;
-  $("rankWindowSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
-  fetchMinersRanking(true);
-});
-$("rankSearch").addEventListener("input", (event) => {
-  rankQuery = event.target.value || "";
-  renderMinersPage();
-});
-document.querySelector(".rank-table thead").addEventListener("click", (event) => {
-  const th = event.target.closest("th.sortable");
-  if (!th) return;
-  const k = th.dataset.sort;
-  if (rankSort.key === k) {
-    rankSort.dir = rankSort.dir === "desc" ? "asc" : "desc";
-  } else {
-    rankSort = { key: k, dir: (k === "rank" || k === "first_seen_ts") ? "asc" : "desc" };
-  }
-  renderMinersPage();
-});
-$("rankTbody").addEventListener("click", (event) => {
-  const btn = event.target.closest("button[data-copy]");
-  if (!btn) return;
-  const addr = btn.dataset.copy || "";
-  if (navigator.clipboard && addr) {
-    navigator.clipboard.writeText(addr).then(() => showToast(t("rkCopied"), false)).catch(() => {});
-  }
-});
-window.addEventListener("hashchange", () => {
-  switchView(location.hash === "#miners" ? "miners" : "overview", false);
-});
-
 bindSparkHover();
 applyChrome();
-if (location.hash === "#miners") switchView("miners", false);
 
 const source = new EventSource("/api/events");
 source.onmessage = (ev) => {

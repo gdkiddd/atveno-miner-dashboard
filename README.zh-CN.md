@@ -5,7 +5,7 @@
 
 # ATVENO 矿机监控台
 
-在 macOS 或 Windows 上用浏览器看 [ATVENO](https://atveno.ai) 矿工。页面有算力、这台矿机入账的 ATV、矿池的矿工和算力、矿池爆块、全网链上矿工排名，以及 CPU、GPU 和内存；支持矿池（Pool）与 SOLO 两种挖矿模式切换。启动和关闭只控制矿工。矿工已经在跑时，启动按钮不可按。页面可以切换中文和英文。
+在 macOS 或 Windows 上用浏览器看 [ATVENO](https://atveno.ai) 矿工。页面有算力、这台矿机入账的 ATV、矿池的矿工和算力、矿池爆块，以及 CPU、GPU 和内存；支持矿池（Pool）与 SOLO 两种挖矿模式切换，左侧栏直达云端全网矿工排名 [atveno.space/miner](https://atveno.space/miner/)。启动和关闭只控制矿工。矿工已经在跑时，启动按钮不可按。页面可以切换中文和英文。
 
 服务只监听 `127.0.0.1`。这是个人监控台，不是 ATVENO 官方产品。
 
@@ -61,7 +61,7 @@ Windows 上如果没有 `python3`，用 `py -3 server.py`。
 - 矿池一栏读取矿池公开概况：在线矿工、在线矿机、总算力、24 小时平均和当前状态。下面一行是区块高度、最近爆块距今、手续费、分配方式和节点数。矿池没有公布自己的运行时长。
 - 爆块来自 `blocks_api`。画面上留 5 条，更早的在列表滚动条里。每一行打开 [Atveno Scan](https://scan.atveno.ai/) 上的对应区块。这些是矿池打出的块，数量是整块奖励。
 - **矿池 / SOLO 模式切换**：可在设置中切换矿池模式（Pool）与 SOLO 模式。SOLO 模式支持配置独立的 `solo_url` 和可选登录前缀 `solo_login_prefix`（如 `solo:`），并通过 Atveno RPC（`rpc_url`）直接读取当前钱包的链上余额、已挖区块、全网难度和预计出块时间。
-- **全网矿工排名**：顶部导航支持在「总览」与「矿工排名」视图之间切换。后台通过 Atveno RPC 同步并索引链上区块（缓存于本地 `miners-index.json`），结合实时难度估算全网算力与各矿工算力占比；支持切换近 1 小时 / 近 24 小时 / 全链累计窗口、按地址搜索及多列排序。
+- **云端矿工排名与只读看板**：左侧栏「矿工排名」会直接打开云端公开榜单 [atveno.space/miner](https://atveno.space/miner/)。注册账号后，在 `config.json` 中填入 `cloud_report_url` 与 `cloud_ingest_token` 即可每 10 秒上报脱敏监控数据，在网页端只读查看本机挖矿情况。
 - **多矿工管理**：配置多个矿工实例时，支持按实例独立启停，并在总览页汇总展示总算力与份额。
 - 左下角设置栏随窗口变化始终固定显示；点击齿轮可将挖矿模式、矿池或 SOLO 地址、挖矿钱包、矿机名称和线程数写入本机 `config.json`。矿机在跑时按钮变成「保存并重启」，保存后自动按新参数重启；不点保存就不会改动。矿工在跑时不能再按启动。
 - 左下角还有矿工程序版本、这个监控台的版本和 GitHub 仓库。
@@ -83,7 +83,9 @@ Windows 上如果没有 `python3`，用 `py -3 server.py`。
 | `pool_url` | 矿池模式下交给矿工的 Stratum 地址 |
 | `solo_url` | SOLO 模式下交给矿工的 Stratum 地址 |
 | `solo_login_prefix` | SOLO 模式下拼接在登录名前的可选前缀（例如 `solo:`） |
-| `rpc_url` | 可选，Atveno JSON-RPC 地址，用于 SOLO 统计与全网矿工排名（默认 `https://rpc-testnet.atveno.ai`） |
+| `rpc_url` | 可选，Atveno JSON-RPC 地址，用于 SOLO 统计（默认 `https://rpc-testnet.atveno.ai`） |
+| `cloud_report_url` | 可选，云端只读上报接口地址（例如 `https://atveno.space/miner/api/ingest`） |
+| `cloud_ingest_token` | 可选，在云端「接入指南」获取的个人上报 Token（注意保密） |
 | `login` | 矿池登录名，通常是 `钱包.矿机名` |
 | `wallet` | 页面上显示的地址 |
 | `worker` | 页面上的矿机名 |

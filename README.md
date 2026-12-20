@@ -5,7 +5,7 @@
 
 # ATVENO miner dashboard
 
-A local page for an [ATVENO](https://atveno.ai) miner on macOS or Windows. It shows hashrate, the ATV credited to this miner, the pool's miners and hashrate, pool blocks, and CPU, GPU, and memory. It supports both Pool and SOLO mining modes, and links directly to the public cloud leaderboard at [atveno.space/miner](https://atveno.space/miner/). Start and stop control the miner only. Start stays disabled while the miner is already running. The page speaks Chinese and English.
+A local page for an [ATVENO](https://atveno.ai) miner on macOS, Windows, or Linux. It shows hashrate, the ATV credited to this miner, the pool's miners and hashrate, pool blocks, and CPU, GPU, and memory. It supports Pool and SOLO mining modes, automatic NVIDIA GPU / CPU switching, and links directly to the public cloud leaderboard at [atveno.space/miner](https://atveno.space/miner/). Start and stop control the miner only. Start stays disabled while the miner is already running. The page speaks Chinese and English.
 
 The server listens on `127.0.0.1` only. This is a personal monitor, not an official ATVENO product.
 
@@ -23,9 +23,10 @@ The underlined credited total opens the ATV this miner received. Blocks credited
 
 The published miner is a Linux binary: <https://github.com/atveno/atveno-miner/releases>. Setup notes: <https://docs.atveno.ai/nodes/atveno-miner>.
 
-- macOS: the binary does not run on macOS itself. Keep `"backend": "lima"` and run the miner inside a [Lima](https://lima-vm.io/) virtual machine. `limactl` must be on your `PATH`. `lima_home` is the `LIMA_HOME` directory.
-- Windows: the dashboard defaults to `"backend": "wsl"`. Install that same Linux binary inside WSL. `wsl_distro` is the distro name (`Ubuntu` if you leave it out). `miner_bin` is the path inside that distro.
-- Same machine: set `"backend": "native"` and point `miner_bin` at the executable next to this dashboard. Use this on Linux, or on Windows if you have a native executable. There is no virtual-machine meter in this mode.
+- macOS: the binary does not run on macOS itself. Leave `"backend": ""` (defaults to `lima`) and run the miner inside a [Lima](https://lima-vm.io/) virtual machine. `limactl` must be on your `PATH`. `lima_home` is the `LIMA_HOME` directory.
+- Windows: leaving `"backend": ""` defaults to `"wsl"`. Install that same Linux binary inside WSL 2. `wsl_distro` is the distro name (`Ubuntu` if you leave it out). `miner_bin` is the path inside that distro.
+- Linux / same machine: leaving `"backend": ""` on Linux defaults to `"native"` and points `miner_bin` at the local executable (also usable on Windows with a native executable). There is no virtual-machine meter in this mode.
+- Automatic NVIDIA GPU mining: `device_mode` defaults to `"auto"`. On Linux or Windows (WSL 2), when `nvidia-smi` detects an NVIDIA GPU, the dashboard launches the official miner without `--cpu` so it mines on NVIDIA GPU automatically (optional `gpu_devices` such as `0,1`). Without an NVIDIA GPU or on macOS, it automatically passes `--cpu`. You can also switch between `Auto`, `NVIDIA GPU`, and `CPU` in the settings modal.
 
 Also install Python 3.9 or newer and `psutil`. Apple GPU numbers come from `ioreg`. NVIDIA numbers come from `nvidia-smi` when that command exists.
 
@@ -89,7 +90,9 @@ Open <http://127.0.0.1:8765>.
 | `login` | Pool login, usually `wallet.worker` |
 | `wallet` | Address shown on the page |
 | `worker` | Worker name shown on the page |
-| `threads` | Value passed to `--cpu` |
+| `device_mode` | Mining device: `auto` (default, uses NVIDIA GPU on Linux/WSL when detected, else CPU), `gpu` (omits `--cpu`), or `cpu` (passes `--cpu`) |
+| `gpu_devices` | Optional GPU index list passed to `--gpu-devices` in GPU mode (e.g. `0` or `0,1`). Empty uses all NVIDIA GPUs. |
+| `threads` | Value passed to `--cpu` in CPU mode |
 | `status_bind` | Miner status address, for example `127.0.0.1:4060` |
 | `pool_api` | Pool overview JSON for that wallet |
 | `blocks_api` | Pool block list JSON |

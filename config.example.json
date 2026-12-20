@@ -1,10 +1,12 @@
 {
-  "backend": "lima",
+  "backend": "",
   "lima_home": "/path/to/lima",
   "instance": "atveno",
   "wsl_distro": "Ubuntu",
   "miner_bin": "/opt/atveno/atveno-miner",
   "mining_mode": "pool",
+  "device_mode": "auto",
+  "gpu_devices": "",
   "pool_url": "stratum+tcp://atv.k7pool.com:3333",
   "solo_url": "",
   "solo_login_prefix": "",

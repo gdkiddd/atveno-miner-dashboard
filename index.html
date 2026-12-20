@@ -2340,14 +2340,34 @@
       </span>
       <select id="setEngine" name="engine"></select>
     </label>
+    <label id="deviceModeFieldWrap">
+      <span class="field-label">
+        <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8.5" cy="12" r="2.5"/><circle cx="15.5" cy="12" r="2.5"/></svg>
+        <span id="labDeviceMode">挖矿设备</span>
+      </span>
+      <select id="setDeviceMode" name="device_mode">
+        <option value="auto" id="optDevAuto">自动（有 NVIDIA 显卡优先 GPU）</option>
+        <option value="gpu" id="optDevGpu">NVIDIA GPU</option>
+        <option value="cpu" id="optDevCpu">CPU</option>
+      </select>
+      <p class="settings-hint" id="hintDeviceMode"></p>
+    </label>
     <div class="settings-grid single" id="settingsParamGrid">
-      <label>
+      <label id="threadsFieldWrap">
         <span class="field-label">
           <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
           <span id="labThreads">线程数</span>
         </span>
         <input id="setThreads" name="threads" type="number" min="0" step="1" inputmode="numeric" autocomplete="off">
         <p class="settings-hint" id="hintThreads"></p>
+      </label>
+      <label id="gpuDevicesFieldWrap" hidden>
+        <span class="field-label">
+          <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8.5" cy="12" r="2.5"/><circle cx="15.5" cy="12" r="2.5"/></svg>
+          <span id="labGpuDevices">GPU 编号（可选）</span>
+        </span>
+        <input id="setGpuDevices" name="gpu_devices" placeholder="0,1" autocomplete="off" spellcheck="false">
+        <p class="settings-hint" id="hintGpuDevices"></p>
       </label>
       <label id="intensityFieldWrap" hidden>
         <span class="field-label">
@@ -2452,6 +2472,19 @@ const I18N = {
     walletField: "挖矿钱包地址",
     workerField: "矿机名称",
     engineField: "挖矿引擎",
+    deviceModeField: "挖矿设备",
+    devAuto: "自动（有 NVIDIA 显卡优先 GPU）",
+    devGpu: "NVIDIA GPU",
+    devCpu: "CPU",
+    devHintAutoGpu: "已检测到 NVIDIA 显卡，自动使用 GPU 挖矿（不传 --cpu）。",
+    devHintAutoCpu: "未检测到可用 NVIDIA 显卡，自动使用 CPU 挖矿。",
+    devHintGpu: "使用官方矿工默认 NVIDIA GPU 模式（不传 --cpu）。",
+    devHintCpu: "仅使用 CPU 挖矿（传入 --cpu），不使用显卡。",
+    gpuDevicesField: "GPU 编号（可选）",
+    gpuDevicesHint: "留空使用全部 NVIDIA 显卡；指定单卡或多卡请填 0 或 0,1。",
+    gpuAll: "全部",
+    bad_device_mode: "挖矿设备只能选自动、GPU 或 CPU。",
+    bad_gpu_devices: "GPU 编号格式应为逗号分隔的数字，如 0 或 0,1。",
     peak24h: "24h 最高",
     avg24h: "24h 平均",
     save: "保存",
@@ -2641,6 +2674,19 @@ const I18N = {
     walletField: "Mining wallet",
     workerField: "Miner name",
     engineField: "Mining engine",
+    deviceModeField: "Mining device",
+    devAuto: "Auto (NVIDIA GPU if available)",
+    devGpu: "NVIDIA GPU",
+    devCpu: "CPU",
+    devHintAutoGpu: "NVIDIA GPU detected; automatically mining with GPU (without --cpu).",
+    devHintAutoCpu: "No available NVIDIA GPU detected; automatically mining with CPU.",
+    devHintGpu: "Use official miner default NVIDIA GPU mode (without --cpu).",
+    devHintCpu: "Use CPU only (passes --cpu) and disable GPU.",
+    gpuDevicesField: "GPU devices (optional)",
+    gpuDevicesHint: "Leave blank for all NVIDIA GPUs, or specify indexes like 0 or 0,1.",
+    gpuAll: "ALL",
+    bad_device_mode: "Mining device must be auto, gpu, or cpu.",
+    bad_gpu_devices: "GPU devices must be comma-separated indexes like 0 or 0,1.",
     peak24h: "24h peak",
     avg24h: "24h avg",
     save: "Save",
@@ -2935,6 +2981,12 @@ function applyChrome() {
   $("labWallet").textContent = t("walletField");
   $("labWorker").textContent = t("workerField");
   $("labEngine").textContent = t("engineField");
+  $("labDeviceMode").textContent = t("deviceModeField");
+  $("optDevAuto").textContent = t("devAuto");
+  $("optDevGpu").textContent = t("devGpu");
+  $("optDevCpu").textContent = t("devCpu");
+  $("labGpuDevices").textContent = t("gpuDevicesField");
+  $("hintGpuDevices").textContent = t("gpuDevicesHint");
   $("labThreads").textContent = t("threadsField");
   $("labIntensity").textContent = t("intensityField");
   $("labPeak24h").textContent = t("peak24h");
@@ -2987,23 +3039,29 @@ function bar(name, percent, extra, cls, iconKey, spec) {
 
 function renderGpuSpec(s) {
   const live = !!s.miner_running;
+  const effDev = s.effective_device_mode || "cpu";
   const threads = s.threads;
   const hasInt = !!s.supports_intensity;
   const intensity = hasInt ? s.intensity : null;
-  if (threads == null && intensity == null) return "";
+  if (effDev !== "gpu" && threads == null && intensity == null) return "";
   const bits = ["<span>" + esc(live ? t("gpuLiveParams") : t("gpuLaunchParams")) + "</span>"];
-  if (threads != null) bits.push("<span>" + esc(t("threads")) + " <b>" + esc(String(threads)) + "</b></span>");
-  if (intensity != null) bits.push("<span>" + esc(t("intensity")) + " <b>" + esc(String(intensity)) + "</b></span>");
-  const diff =
-    live &&
-    s.params_source === "process" &&
-    ((s.threads_config != null && s.threads_config !== threads) ||
-      (hasInt && s.intensity_config != null && s.intensity_config !== intensity));
-  if (diff) {
-    const cfgText = hasInt
-      ? (s.threads_config == null ? "—" : s.threads_config) + " / " + (s.intensity_config == null ? "—" : s.intensity_config)
-      : String(s.threads_config == null ? "—" : s.threads_config);
-    bits.push("<span>" + esc(t("configLabel")) + " " + esc(String(cfgText)) + "</span>");
+  if (effDev === "gpu") {
+    const devLabel = s.gpu_devices ? s.gpu_devices : t("gpuAll");
+    bits.push("<span>NVIDIA GPU <b>" + esc(devLabel) + "</b></span>");
+  } else {
+    if (threads != null) bits.push("<span>" + esc(t("threads")) + " <b>" + esc(String(threads)) + "</b></span>");
+    if (intensity != null) bits.push("<span>" + esc(t("intensity")) + " <b>" + esc(String(intensity)) + "</b></span>");
+    const diff =
+      live &&
+      s.params_source === "process" &&
+      ((s.threads_config != null && s.threads_config !== threads) ||
+        (hasInt && s.intensity_config != null && s.intensity_config !== intensity));
+    if (diff) {
+      const cfgText = hasInt
+        ? (s.threads_config == null ? "—" : s.threads_config) + " / " + (s.intensity_config == null ? "—" : s.intensity_config)
+        : String(s.threads_config == null ? "—" : s.threads_config);
+      bits.push("<span>" + esc(t("configLabel")) + " " + esc(String(cfgText)) + "</span>");
+    }
   }
   bits.push('<button type="button" data-settings="1">' + esc(t("tune")) + "</button>");
   return bits.join("");
@@ -3528,6 +3586,18 @@ function selectedEngineSpec() {
   return list.find((e) => e.id === wanted) || list[0] || { id: "default", supports_intensity: false, intensity_min: 10, intensity_max: 100 };
 }
 
+function syncDeviceFields() {
+  const mode = $("setDeviceMode").value || "auto";
+  const hasNvidia = !!(last && last.nvidia_gpu);
+  const useGpu = mode === "gpu" || (mode === "auto" && hasNvidia);
+  $("threadsFieldWrap").hidden = useGpu;
+  $("gpuDevicesFieldWrap").hidden = !useGpu;
+  let hintKey = "devHintCpu";
+  if (mode === "gpu") hintKey = "devHintGpu";
+  else if (mode === "auto") hintKey = hasNvidia ? "devHintAutoGpu" : "devHintAutoCpu";
+  $("hintDeviceMode").textContent = t(hintKey);
+}
+
 function syncEngineFields() {
   const spec = selectedEngineSpec();
   const showInt = !!spec.supports_intensity;
@@ -3537,6 +3607,7 @@ function syncEngineFields() {
     $("setIntensity").min = String(spec.intensity_min || 10);
     $("setIntensity").max = String(spec.intensity_max || 100);
   }
+  syncDeviceFields();
 }
 
 function renderSubworkers(s) {
@@ -3656,6 +3727,8 @@ function openSettings() {
     const initThreads = live && last.threads != null ? last.threads : cfgThreads;
     $("setThreads").value = initThreads == null ? "" : String(initThreads);
     if (last.core_count) $("setThreads").max = String(last.core_count);
+    $("setDeviceMode").value = last.device_mode || "auto";
+    $("setGpuDevices").value = last.gpu_devices || "";
     syncEngineFields();
   }
   paramHints();
@@ -3700,6 +3773,8 @@ async function saveSettings() {
     } else {
       const spec = selectedEngineSpec();
       payload.worker = $("setWorker").value.trim();
+      payload.device_mode = $("setDeviceMode").value || "auto";
+      payload.gpu_devices = $("setGpuDevices").value.trim();
       payload.threads = $("setThreads").value.trim();
       if (spec.supports_intensity) payload.intensity = $("setIntensity").value;
       const nextThreads = payload.threads === "" ? null : Number(payload.threads);
@@ -3710,6 +3785,8 @@ async function saveSettings() {
         payload.solo_login_prefix !== (last.solo_login_prefix || "") ||
         payload.wallet !== last.wallet ||
         payload.worker !== (last.worker || "") ||
+        payload.device_mode !== (last.device_mode || "auto") ||
+        payload.gpu_devices !== (last.gpu_devices || "") ||
         (nextThreads != null && String(nextThreads) !== String(last.threads))
       );
       if (live && changed) payload.restart = true;
@@ -3785,6 +3862,7 @@ $("modeSeg").addEventListener("click", (event) => {
   syncModeFields();
 });
 $("setEngine").onchange = () => syncEngineFields();
+$("setDeviceMode").onchange = () => syncDeviceFields();
 $("setIntensity").oninput = () => { $("setIntensityVal").textContent = $("setIntensity").value; };
 $("meters").addEventListener("click", (event) => {
   if (event.target.closest("[data-settings]")) openSettings();

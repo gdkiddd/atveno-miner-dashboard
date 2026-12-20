@@ -36,10 +36,12 @@ def default_backend():
 def load_engines():
     base_backend = default_backend()
     base_bin = str(CONFIG.get("miner_bin") or "/opt/atveno/atveno-miner")
+    default_name = "Default (CPU)" if sys.platform == "darwin" else "Default (Auto GPU / CPU)"
+    default_name_zh = "默认方案 (CPU)" if sys.platform == "darwin" else "默认方案 (自动 GPU / CPU)"
     items = [{
         "id": "default",
-        "name": "Default (CPU)",
-        "name_zh": "默认方案 (CPU)",
+        "name": default_name,
+        "name_zh": default_name_zh,
         "backend": base_backend,
         "miner_bin": base_bin,
         "supports_intensity": False,
@@ -112,6 +114,17 @@ POOL_URL_RE = re.compile(r"^stratum\+(?:tcp|ssl)://[A-Za-z0-9._:-]+(?::\d+)?(?:/
 WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 WORKER_RE = re.compile(r"^[A-Za-z0-9._-]{1,48}$")
 SOLO_PREFIX_RE = re.compile(r"^[A-Za-z0-9._:@/-]{0,32}$")
+GPU_DEVICES_RE = re.compile(r"^\d+(?:,\d+)*$")
+
+
+def configured_device_mode():
+    raw = str(CONFIG.get("device_mode") or "auto").strip().lower()
+    return raw if raw in ("auto", "gpu", "cpu") else "auto"
+
+
+def configured_gpu_devices():
+    raw = str(CONFIG.get("gpu_devices") or "").strip()
+    return raw if (raw and GPU_DEVICES_RE.fullmatch(raw)) else ""
 
 
 def mining_mode():
@@ -218,6 +231,10 @@ STATE = {
     "dashboard_repo": DASH_REPO,
     "threads": CONFIG["threads"],
     "intensity": int(CONFIG.get("intensity", 100)),
+    "device_mode": configured_device_mode(),
+    "effective_device_mode": "cpu",
+    "gpu_devices": configured_gpu_devices(),
+    "nvidia_gpu": False,
     "cpu_cores": os.cpu_count() or 10,
     "pool": None,
     "pool_error": None,
@@ -260,6 +277,47 @@ KNOWN_MINER_LABELS = {
     "0x9b33713d2e0cef44f403e8ba1876b015233291ab": {"label": "K7Pool", "type": "pool"},
 }
 GPU_CACHE = {"at": 0, "device": None, "renderer": None, "name": "GPU"}
+NVIDIA_CACHE = {"at": 0.0, "key": None, "available": False}
+
+
+def has_nvidia_gpu(eng=None):
+    eng = eng or active_engine()
+    backend = eng["backend"]
+    if sys.platform == "darwin" or backend == "lima":
+        return False
+    cache_key = (backend, WSL_DISTRO if backend == "wsl" else "local")
+    now = time.time()
+    if NVIDIA_CACHE["key"] == cache_key and (now - NVIDIA_CACHE["at"] < 30):
+        return bool(NVIDIA_CACHE["available"])
+    available = False
+    try:
+        if backend == "wsl":
+            res = shell_script("nvidia-smi -L 2>/dev/null | grep -q 'GPU ' && echo YES || echo NO", timeout=5, eng=eng)
+            if res.returncode == 0 and "YES" in (res.stdout or ""):
+                available = True
+            elif res.returncode != 0:
+                host_res = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=3)
+                available = host_res.returncode == 0 and "GPU " in (host_res.stdout or "")
+        else:
+            res = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=3)
+            available = res.returncode == 0 and "GPU " in (res.stdout or "")
+    except (subprocess.TimeoutExpired, OSError):
+        available = False
+    NVIDIA_CACHE.update({"at": now, "key": cache_key, "available": available})
+    return available
+
+
+def resolve_device_mode(eng=None, mode=None):
+    eng = eng or active_engine()
+    raw = str(mode if mode is not None else configured_device_mode()).strip().lower()
+    if raw == "gpu":
+        return "gpu"
+    if raw == "cpu":
+        return "cpu"
+    if eng["id"] == "default" and eng["backend"] in ("native", "wsl") and sys.platform != "darwin":
+        if has_nvidia_gpu(eng):
+            return "gpu"
+    return "cpu"
 
 
 def lima(args, timeout=25):
@@ -1164,6 +1222,10 @@ def collect_once():
                 "intensity": params["intensity"],
                 "threads_config": params["threads_config"],
                 "intensity_config": params["intensity_config"],
+                "device_mode": params["device_mode_config"],
+                "effective_device_mode": params["device_mode"],
+                "gpu_devices": params["gpu_devices"],
+                "nvidia_gpu": has_nvidia_gpu(eng),
                 "params_source": params["params_source"],
                 "core_count": params["cores"],
                 "miner_version": MINER_VERSION,
@@ -1272,11 +1334,16 @@ def runtime_params(eng=None):
     eng = eng or active_engine()
     cfg_threads = int(CONFIG.get("threads", 0) or 0)
     cfg_intensity = int(CONFIG.get("intensity", 100) or 100) if eng.get("supports_intensity") else None
+    cfg_dev_mode = configured_device_mode()
+    cfg_gpu_devs = configured_gpu_devices()
     view = {
         "threads": cfg_threads,
         "intensity": cfg_intensity,
         "threads_config": cfg_threads,
         "intensity_config": cfg_intensity,
+        "device_mode": resolve_device_mode(eng, cfg_dev_mode),
+        "device_mode_config": cfg_dev_mode,
+        "gpu_devices": cfg_gpu_devs,
         "params_source": "config",
         "cores": os.cpu_count() or 0,
     }
@@ -1293,10 +1360,13 @@ def runtime_params(eng=None):
     except Exception:
         argv = (getattr(proc, "info", {}) or {}).get("cmdline") or []
     flags = {}
+    has_cpu_flag = False
     key = None
     for token in argv:
         text = str(token).strip()
         if text.startswith("--"):
+            if text.lower() == "--cpu" or text.lower().startswith("--cpu="):
+                has_cpu_flag = True
             if "=" in text:
                 name, value = text.split("=", 1)
                 flags[name.lower()] = value
@@ -1315,6 +1385,14 @@ def runtime_params(eng=None):
 
     threads = pick("--cpu")
     intensity = pick("--intensity") if eng.get("supports_intensity") else None
+    gpu_devs = str(flags.get("--gpu-devices") or "").strip()
+    if has_cpu_flag:
+        view["device_mode"] = "cpu"
+        view["params_source"] = "process"
+    elif eng["id"] == "default" and sys.platform != "darwin":
+        view["device_mode"] = "gpu"
+        view["gpu_devices"] = gpu_devs
+        view["params_source"] = "process"
     if threads is not None:
         view["threads"] = threads
         view["params_source"] = "process"
@@ -1362,13 +1440,19 @@ def start_native_worker(w, eng=None):
     folder.mkdir(parents=True, exist_ok=True)
     target_url = active_stratum_url()
     login = build_worker_login(w["name"])
+    dev_mode = resolve_device_mode(eng, w.get("device_mode"))
+    gpu_devs = str(w.get("gpu_devices") if w.get("gpu_devices") is not None else configured_gpu_devices()).strip()
     command = [
         eng["miner_bin"],
         "--pool-url", target_url,
         "--pool-login", login,
-        "--cpu", str(int(w["threads"])),
         "--status-bind", w["status_bind"],
     ]
+    if dev_mode == "gpu":
+        if gpu_devs:
+            command.extend(["--gpu-devices", gpu_devs])
+    else:
+        command.extend(["--cpu", str(int(w["threads"]))])
     if eng.get("supports_intensity") and w.get("intensity") is not None:
         command.extend(["--intensity", str(int(w["intensity"]))])
     with open(folder / w["log_name"], "ab") as log_file:
@@ -1418,12 +1502,18 @@ def start_guest(eng=None):
         return "already_running"
     target_url = active_stratum_url()
     login = build_worker_login(str(CONFIG.get("worker") or "worker").strip())
+    dev_mode = resolve_device_mode(eng)
+    gpu_devs = configured_gpu_devices()
+    if dev_mode == "gpu":
+        dev_args = f"--gpu-devices {shlex.quote(gpu_devs)} " if gpu_devs else ""
+    else:
+        dev_args = f"--cpu {int(CONFIG['threads'])} "
     command = (
         'mkdir -p "$HOME/atveno" && cd "$HOME/atveno" && '
         f"nohup {shlex.quote(eng['miner_bin'])} "
         f"--pool-url {shlex.quote(target_url)} "
         f"--pool-login {shlex.quote(login)} "
-        f"--cpu {int(CONFIG['threads'])} "
+        f"{dev_args}"
         f"--status-bind {shlex.quote(CONFIG['status_bind'])} "
         "> miner.log 2>&1 & echo STARTED"
     )
@@ -1459,6 +1549,8 @@ def apply_settings(
     mode=None,
     solo_url=None,
     solo_login_prefix=None,
+    device_mode=None,
+    gpu_devices=None,
 ):
     new_mode = mining_mode()
     if mode is not None and str(mode).strip() != "":
@@ -1466,6 +1558,20 @@ def apply_settings(
         if cand_mode not in ("pool", "solo"):
             return "bad_mode"
         new_mode = cand_mode
+
+    new_device_mode = configured_device_mode()
+    if device_mode is not None and str(device_mode).strip() != "":
+        cand_dev = str(device_mode).strip().lower()
+        if cand_dev not in ("auto", "gpu", "cpu"):
+            return "bad_device_mode"
+        new_device_mode = cand_dev
+
+    new_gpu_devices = configured_gpu_devices()
+    if gpu_devices is not None:
+        cand_gpus = str(gpu_devices).strip().replace(" ", "")
+        if cand_gpus and not GPU_DEVICES_RE.fullmatch(cand_gpus):
+            return "bad_gpu_devices"
+        new_gpu_devices = cand_gpus
 
     pool_url = str(pool_url if pool_url is not None else CONFIG.get("pool_url") or "").strip()
     new_solo_url = str(solo_url if solo_url is not None else CONFIG.get("solo_url") or "").strip()
@@ -1603,6 +1709,8 @@ def apply_settings(
     CONFIG["wallet"] = wallet
     CONFIG["worker"] = new_worker
     CONFIG["threads"] = new_threads
+    CONFIG["device_mode"] = new_device_mode
+    CONFIG["gpu_devices"] = new_gpu_devices
     if len(engines) > 1 or new_engine != "default":
         CONFIG["engine"] = new_engine
     else:
@@ -2109,6 +2217,8 @@ class Handler(BaseHTTPRequestHandler):
                 payload.get("mining_mode"),
                 payload.get("solo_url"),
                 payload.get("solo_login_prefix"),
+                payload.get("device_mode"),
+                payload.get("gpu_devices"),
             )
             if code != "saved":
                 self._json(400, {"ok": False, "code": code})

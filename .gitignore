@@ -7,3 +7,6 @@ miners-index.json
 engines/
 .workbuddy/
 .DS_Store
+.venv/
+dashboard.log
+config.json.tmp

@@ -10,6 +10,11 @@ done
 ROOT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 cd "$ROOT_DIR"
 
+# install.sh keeps its own Python environment here.
+if [ -x "$ROOT_DIR/.venv/bin/python" ]; then
+  export PATH="$ROOT_DIR/.venv/bin:$PATH"
+fi
+
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Error: python3 not found. Please install Python 3.9+ first." >&2
   exit 1

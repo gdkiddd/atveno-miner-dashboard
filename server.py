@@ -21,6 +21,11 @@ ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT / "config.json").read_text())
 ENGINES_DIR = ROOT / "engines"
 
+# deploy.py 在没有 Homebrew 的 Mac 上把 Lima 装在这里，不在 PATH 里。
+LOCAL_LIMA_BIN = Path.home() / ".local" / "share" / "atveno" / "lima" / "bin"
+if LOCAL_LIMA_BIN.is_dir() and not shutil.which("limactl"):
+    os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(LOCAL_LIMA_BIN)
+
 
 def default_backend():
     raw = str(CONFIG.get("backend") or "").strip().lower()
@@ -246,6 +251,7 @@ STATE = {
     "workers": [],
     "multi_worker": False,
     "action": None,
+    "cloud_report": {"ok": None, "at": None, "error": None},
 }
 HISTORY = []
 HASHRATE_24H_PATH = ROOT / "hashrate-24h.json"
@@ -1509,13 +1515,14 @@ def start_guest(eng=None):
     else:
         dev_args = f"--cpu {int(CONFIG['threads'])} "
     command = (
-        'mkdir -p "$HOME/atveno" && cd "$HOME/atveno" && '
+        # 只把矿工放进后台；整条 && 链进后台会占住输出，SSH 会话不结束而超时。
+        'mkdir -p "$HOME/atveno" && cd "$HOME/atveno" || exit 1; '
         f"nohup {shlex.quote(eng['miner_bin'])} "
         f"--pool-url {shlex.quote(target_url)} "
         f"--pool-login {shlex.quote(login)} "
         f"{dev_args}"
         f"--status-bind {shlex.quote(CONFIG['status_bind'])} "
-        "> miner.log 2>&1 & echo STARTED"
+        "> miner.log 2>&1 < /dev/null & echo STARTED"
     )
     result = shell_script(command, timeout=20, eng=eng)
     if result.returncode != 0 or "STARTED" not in result.stdout:
@@ -2377,8 +2384,11 @@ def cloud_report_loop():
             )
             with urllib.request.urlopen(req, timeout=8) as resp:
                 resp.read(256)
-        except Exception:
-            pass
+            result = {"ok": True, "at": int(time.time()), "error": None}
+        except Exception as exc:
+            result = {"ok": False, "at": int(time.time()), "error": str(exc)[:160]}
+        with LOCK:
+            STATE["cloud_report"] = result
         time.sleep(10)
 
 

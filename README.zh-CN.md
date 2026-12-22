@@ -19,6 +19,27 @@
 
 ![入账](docs/ledger.png)
 
+## 一键安装
+
+登录 [atveno.space/miner](https://atveno.space/miner/)，打开「接入指南」，把提示词发给能操作你电脑的 AI。也可以自己运行，脚本会安装虚拟机（macOS 用 Lima，Windows 用 WSL 2，Linux 不需要）、官方矿工和 Python 环境，写好 `config.json`，然后启动监控台和矿工。
+
+macOS / Linux：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gdkiddd/atveno-miner-dashboard/main/install.sh -o /tmp/atveno-install.sh
+ATVENO_WALLET=0xYOUR_WALLET bash /tmp/atveno-install.sh
+```
+
+Windows（PowerShell）：
+
+```powershell
+$env:ATVENO_WALLET='0xYOUR_WALLET'
+irm https://raw.githubusercontent.com/gdkiddd/atveno-miner-dashboard/main/install.ps1 -OutFile "$env:TEMP\atveno-install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\atveno-install.ps1"
+```
+
+可选变量：`ATVENO_WORKER`（矿机名）、`ATVENO_TOKEN`（云端上报 Token）、`ATVENO_POOL_URL`、`ATVENO_DIR`（安装目录）。可以重复运行，已有的钱包、矿池和矿机名不会被覆盖。Windows 首次安装 WSL 需要管理员确认，可能要重启后再运行一次。
+
 ## 准备
 
 官方矿工发布包是 Linux 程序：<https://github.com/atveno/atveno-miner/releases>。安装说明见 <https://docs.atveno.ai/zh/nodes/atveno-miner>。

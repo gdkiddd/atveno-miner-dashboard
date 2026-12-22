@@ -19,6 +19,27 @@ The underlined credited total opens the ATV this miner received. Blocks credited
 
 ![Credits](docs/ledger.png)
 
+## One-command install
+
+Sign in at [atveno.space/miner](https://atveno.space/miner/), open **Setup Guide** and send the prompt to an AI agent that can run commands on your computer. You can also run it yourself. The script installs the virtual machine (Lima on macOS, WSL 2 on Windows, none on Linux), the official miner and a Python environment, writes `config.json`, then starts the dashboard and the miner.
+
+macOS / Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gdkiddd/atveno-miner-dashboard/main/install.sh -o /tmp/atveno-install.sh
+ATVENO_WALLET=0xYOUR_WALLET bash /tmp/atveno-install.sh
+```
+
+Windows (PowerShell):
+
+```powershell
+$env:ATVENO_WALLET='0xYOUR_WALLET'
+irm https://raw.githubusercontent.com/gdkiddd/atveno-miner-dashboard/main/install.ps1 -OutFile "$env:TEMP\atveno-install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\atveno-install.ps1"
+```
+
+Optional variables: `ATVENO_WORKER` (miner name), `ATVENO_TOKEN` (cloud ingest token), `ATVENO_POOL_URL`, `ATVENO_DIR` (install directory). It can be run again and never replaces an existing wallet, pool or miner name. On Windows, installing WSL for the first time needs an administrator approval and may need a restart before you run it again.
+
 ## What you need
 
 The published miner is a Linux binary: <https://github.com/atveno/atveno-miner/releases>. Setup notes: <https://docs.atveno.ai/nodes/atveno-miner>.

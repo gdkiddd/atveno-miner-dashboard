@@ -2,6 +2,7 @@
 """本机 ATVENO 挖矿监控。只监听 127.0.0.1。"""
 
 import concurrent.futures
+from datetime import datetime, timezone
 import json
 import os
 import queue
@@ -113,7 +114,7 @@ INSTANCE = CONFIG.get("instance") or "atveno"
 WSL_DISTRO = CONFIG.get("wsl_distro") or "Ubuntu"
 LISTEN_HOST, LISTEN_PORT = CONFIG["listen"].split(":")
 LISTEN_PORT = int(LISTEN_PORT)
-DASH_VERSION = "0.4.0"
+DASH_VERSION = "0.4.1"
 DASH_REPO = "https://github.com/gdkiddd/atveno-miner-dashboard"
 POOL_URL_RE = re.compile(r"^stratum\+(?:tcp|ssl)://[A-Za-z0-9._:-]+(?::\d+)?(?:/[^\s]*)?$")
 WALLET_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -243,6 +244,7 @@ STATE = {
     "cpu_cores": os.cpu_count() or 10,
     "pool": None,
     "pool_error": None,
+    "pool_source": "pool",
     "host": {},
     "guest": {},
     "log_lines": [],
@@ -257,11 +259,12 @@ HISTORY = []
 HASHRATE_24H_PATH = ROOT / "hashrate-24h.json"
 HASHRATE_24H = None
 HASHRATE_24H_SAVED_AT = 0.0
-POOL_CACHE = {"at": 0, "data": None, "error": None}
+POOL_CACHE = {"at": 0, "data": None, "error": None, "ok": False}
 SOLO_BAL_CACHE = {"at": 0, "wallet": None, "wei": None, "error": None}
-NETWORK_CACHE = {"at": 0, "data": None, "error": None}
+NETWORK_CACHE = {"at": 0, "data": None, "error": None, "ok": False}
 SITE_CACHE = {"at": 0, "data": None}
-BLOCK_CACHE = {"at": 0, "data": None, "raw": None, "error": None}
+BLOCK_CACHE = {"at": 0, "data": None, "raw": None, "error": None, "ok": False}
+CHAIN_FALLBACK_CACHE = {"at": 0.0, "wallet": None, "data": None, "error": None}
 LEDGER_PATH = ROOT / "miner-rewards.json"
 LEDGER = None
 LEDGER_WAIT = False
@@ -511,9 +514,17 @@ def http_json(url):
         return json.loads(resp.read().decode())
 
 
+def _pool_retry_ttl(cache, normal_ttl):
+    err = str(cache.get("error") or "")
+    if "403" in err:
+        return 60
+    return normal_ttl
+
+
 def fetch_network():
     now = time.time()
-    if now - NETWORK_CACHE["at"] < 15 and (NETWORK_CACHE["data"] or NETWORK_CACHE["error"]):
+    ttl = _pool_retry_ttl(NETWORK_CACHE, 15)
+    if now - NETWORK_CACHE["at"] < ttl and (NETWORK_CACHE["data"] or NETWORK_CACHE["error"]):
         return NETWORK_CACHE["data"], NETWORK_CACHE["error"]
     origin = pool_origin()
     try:
@@ -542,6 +553,7 @@ def fetch_network():
             fee_percent = int(fee_bps / 100) if fee_bps % 100 == 0 else round(fee_bps / 100, 2)
         last = overview.get("last_block") if isinstance(overview.get("last_block"), dict) else {}
         view = {
+            "source": "pool",
             "online_miners": overview.get("online_miner_count"),
             "online_workers": overview.get("online_worker_count"),
             "hashrate_hps": _num(overview.get("pool_hashrate")),
@@ -555,15 +567,16 @@ def fetch_network():
             "scheme": site.get("payout_scheme"),
             "updated_at": overview.get("updated_at"),
         }
-        NETWORK_CACHE.update({"at": now, "data": view, "error": None})
+        NETWORK_CACHE.update({"at": now, "data": view, "error": None, "ok": True})
     except Exception as exc:
-        NETWORK_CACHE.update({"at": now, "data": NETWORK_CACHE["data"], "error": str(exc)})
+        NETWORK_CACHE.update({"at": now, "data": NETWORK_CACHE["data"], "error": str(exc), "ok": False})
     return NETWORK_CACHE["data"], NETWORK_CACHE["error"]
 
 
 def fetch_pool():
     now = time.time()
-    if now - POOL_CACHE["at"] < 12 and (POOL_CACHE["data"] or POOL_CACHE["error"]):
+    ttl = _pool_retry_ttl(POOL_CACHE, 12)
+    if now - POOL_CACHE["at"] < ttl and (POOL_CACHE["data"] or POOL_CACHE["error"]):
         return POOL_CACHE["data"], POOL_CACHE["error"]
     try:
         request = urllib.request.Request(
@@ -572,15 +585,16 @@ def fetch_pool():
         )
         with urllib.request.urlopen(request, timeout=8) as resp:
             data = json.loads(resp.read().decode())
-        POOL_CACHE.update({"at": now, "data": data, "error": None})
+        POOL_CACHE.update({"at": now, "data": data, "error": None, "ok": True})
     except Exception as exc:
-        POOL_CACHE.update({"at": now, "data": POOL_CACHE["data"], "error": str(exc)})
+        POOL_CACHE.update({"at": now, "data": POOL_CACHE["data"], "error": str(exc), "ok": False})
     return POOL_CACHE["data"], POOL_CACHE["error"]
 
 
 def fetch_blocks():
     now = time.time()
-    if now - BLOCK_CACHE["at"] < 8 and (BLOCK_CACHE["data"] is not None or BLOCK_CACHE["error"]):
+    ttl = _pool_retry_ttl(BLOCK_CACHE, 8)
+    if now - BLOCK_CACHE["at"] < ttl and (BLOCK_CACHE["data"] is not None or BLOCK_CACHE["error"]):
         return BLOCK_CACHE["data"], BLOCK_CACHE["error"]
     url = CONFIG.get("blocks_api") or "https://k7pool.com/api/v1/blocks"
     try:
@@ -603,10 +617,308 @@ def fetch_blocks():
                     "url": f"{EXPLORER}/block/{height}" if height is not None else EXPLORER,
                 }
             )
-        BLOCK_CACHE.update({"at": now, "data": view, "raw": raw, "error": None})
+        BLOCK_CACHE.update({"at": now, "data": view, "raw": raw, "error": None, "ok": True})
     except Exception as exc:
-        BLOCK_CACHE.update({"at": now, "data": BLOCK_CACHE["data"], "error": str(exc)})
+        BLOCK_CACHE.update({"at": now, "data": BLOCK_CACHE["data"], "error": str(exc), "ok": False})
     return BLOCK_CACHE["data"], BLOCK_CACHE["error"]
+
+
+def _parse_iso_ts(text):
+    if not text:
+        return None
+    raw = str(text).strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
+def explorer_json(path, timeout=10):
+    url = path if path.startswith("http") else (EXPLORER.rstrip("/") + path)
+    curl_bin = shutil.which("curl")
+    last_err = None
+    for attempt in range(2):
+        try:
+            if curl_bin:
+                proc = subprocess.run(
+                    [
+                        curl_bin, "-sS", "--max-time", str(timeout),
+                        "-H", "Accept: application/json",
+                        "-H", "User-Agent: atveno-miner-dashboard/0.4",
+                        url,
+                    ],
+                    capture_output=True,
+                    timeout=timeout + 3,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError((proc.stderr or b"curl_failed").decode("utf-8", "replace").strip())
+                return json.loads(proc.stdout.decode("utf-8"))
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "atveno-miner-dashboard/0.4", "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            last_err = exc
+            if attempt == 0:
+                time.sleep(0.3)
+    raise RuntimeError(f"Explorer API error: {last_err}")
+
+
+def _k7pool_miner_addresses():
+    return [
+        addr for addr, meta in KNOWN_MINER_LABELS.items()
+        if isinstance(meta, dict) and meta.get("label") == "K7Pool"
+    ]
+
+
+def _is_k7pool_configured():
+    joined = " ".join(
+        str(CONFIG.get(k) or "").lower() for k in ("pool_url", "pool_api", "blocks_api")
+    )
+    return "k7pool" in joined
+
+
+def _block_reward_wei(item):
+    rewards = item.get("rewards")
+    if isinstance(rewards, list) and rewards:
+        val_sum = 0
+        any_found = False
+        for rw in rewards:
+            if not isinstance(rw, dict):
+                continue
+            if rw.get("type") == "validator" and rw.get("reward") is not None:
+                try:
+                    return int(rw["reward"])
+                except (TypeError, ValueError):
+                    pass
+            if rw.get("reward") is not None:
+                try:
+                    val_sum += int(rw["reward"])
+                    any_found = True
+                except (TypeError, ValueError):
+                    pass
+        if any_found:
+            return val_sum
+    return None
+
+
+def fetch_pool_chain_fallback():
+    """矿池 HTTP API 不可用时，回退至链上公开接口（RPC + 区块浏览器）。"""
+    wallet = str(CONFIG.get("wallet") or "").strip().lower()
+    now = time.time()
+    if (
+        CHAIN_FALLBACK_CACHE["wallet"] == wallet
+        and now - CHAIN_FALLBACK_CACHE["at"] < 20.0
+        and (CHAIN_FALLBACK_CACHE["data"] is not None or CHAIN_FALLBACK_CACHE["error"])
+    ):
+        return CHAIN_FALLBACK_CACHE["data"], CHAIN_FALLBACK_CACHE["error"]
+
+    is_k7 = _is_k7pool_configured()
+    k7_addrs = _k7pool_miner_addresses() if is_k7 else []
+
+    def safe_call(fn, *args):
+        try:
+            return fn(*args), None
+        except Exception as exc:
+            return None, str(exc)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        f_head = ex.submit(safe_call, fetch_chain_head_and_difficulty)
+        f_bal = ex.submit(safe_call, fetch_wallet_balance, wallet) if WALLET_RE.fullmatch(wallet) else None
+        f_stats = ex.submit(safe_call, explorer_json, "/api/v2/stats", 10)
+        f_txs = (
+            ex.submit(safe_call, explorer_json, f"/api/v2/addresses/{wallet}/transactions?filter=to", 12)
+            if WALLET_RE.fullmatch(wallet)
+            else None
+        )
+        f_blks = [
+            ex.submit(safe_call, explorer_json, f"/api/v2/addresses/{addr}/blocks-validated", 12)
+            for addr in k7_addrs
+        ]
+
+        head_res, head_err = f_head.result()
+        bal_res, _bal_err = f_bal.result() if f_bal else ((None, None), None)
+        stats_res, _stats_err = f_stats.result()
+        txs_res, txs_err = f_txs.result() if f_txs else (None, None)
+        blk_results = [f.result() for f in f_blks]
+
+    chain_head, difficulty = head_res if isinstance(head_res, tuple) else (0, 0)
+    bal_wei = bal_res[0] if isinstance(bal_res, tuple) else None
+
+    if bal_wei is None and WALLET_RE.fullmatch(wallet):
+        addr_info, _ = safe_call(explorer_json, f"/api/v2/addresses/{wallet}", 8)
+        if isinstance(addr_info, dict) and addr_info.get("coin_balance") is not None:
+            try:
+                bal_wei = int(addr_info["coin_balance"])
+            except (TypeError, ValueError):
+                bal_wei = None
+
+    # 解析链上转入交易（已实际打款到钱包的收益）
+    rewards = []
+    total_received_wei = 0
+    received_24h_wei = 0
+    payout_count = 0
+    has_more_txs = False
+    if isinstance(txs_res, dict):
+        has_more_txs = bool(txs_res.get("next_page_params"))
+        cutoff_24h = now - 86400.0
+        for tx in txs_res.get("items") or []:
+            if not isinstance(tx, dict):
+                continue
+            if str(tx.get("status") or "").lower() != "ok":
+                continue
+            try:
+                val_wei = int(tx.get("value") or 0)
+            except (TypeError, ValueError):
+                continue
+            if val_wei <= 0:
+                continue
+            total_received_wei += val_wei
+            payout_count += 1
+            ts_str = tx.get("timestamp")
+            ts_val = _parse_iso_ts(ts_str)
+            if ts_val is not None and ts_val >= cutoff_24h:
+                received_24h_wei += val_wei
+            bn = tx.get("block_number")
+            rewards.append({
+                "heights": [int(bn)] if isinstance(bn, int) else [],
+                "tx_hash": tx.get("hash"),
+                "found_at": ts_str,
+                "credited_at": ts_str,
+                "amount_atv": wei_atv(val_wei, places=8),
+                "source": "chain",
+            })
+
+    # 合并 K7Pool 链上出块
+    seen_blocks = {}
+    for res, _err in blk_results:
+        if not isinstance(res, dict):
+            continue
+        for item in res.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            height = item.get("height")
+            if not isinstance(height, int):
+                continue
+            if height not in seen_blocks:
+                seen_blocks[height] = item
+
+    sorted_heights = sorted(seen_blocks.keys(), reverse=True)
+    if sorted_heights and sorted_heights[0] > chain_head:
+        chain_head = sorted_heights[0]
+
+    blocks_view = []
+    for height in sorted_heights[:30]:
+        item = seen_blocks[height]
+        rw_wei = _block_reward_wei(item)
+        confirms = max(0, chain_head - height) if chain_head >= height else None
+        blocks_view.append({
+            "height": height,
+            "hash": item.get("hash"),
+            "found_at": item.get("timestamp"),
+            "status": "Confirmed",
+            "reward_atv": wei_atv(rw_wei) if rw_wei is not None else None,
+            "confirmations": confirms,
+            "url": f"{EXPLORER}/block/{height}",
+        })
+
+    # 计算全网与矿池估算算力
+    avg_bt_ms = (stats_res or {}).get("average_block_time") if isinstance(stats_res, dict) else None
+    try:
+        avg_bt = float(avg_bt_ms) / 1000.0 if avg_bt_ms else 11.5
+    except (TypeError, ValueError):
+        avg_bt = 11.5
+    avg_bt = max(1.0, min(120.0, avg_bt))
+    net_hps = round(difficulty / avg_bt) if difficulty > 0 else None
+
+    pool_hps = None
+    pool_avg_hps = None
+    pool_share_pct = None
+    last_block_age = None
+    if sorted_heights:
+        latest_item = seen_blocks[sorted_heights[0]]
+        latest_ts = _parse_iso_ts(latest_item.get("timestamp"))
+        if latest_ts is not None:
+            last_block_age = max(0, int(now - latest_ts))
+        oldest_h = sorted_heights[-1]
+        if net_hps and chain_head > 0:
+            short_win = 60
+            short_floor = chain_head - short_win + 1
+            denom_short = short_win if oldest_h <= short_floor else max(1, chain_head - oldest_h + 1)
+            short_cnt = sum(1 for h in sorted_heights if h >= short_floor)
+            short_share = min(1.0, short_cnt / float(denom_short))
+            pool_hps = round(net_hps * short_share)
+            pool_share_pct = round(short_share * 100.0, 1)
+
+            long_span = chain_head - oldest_h + 1
+            if long_span >= 20:
+                long_share = min(1.0, len(sorted_heights) / float(long_span))
+                pool_avg_hps = round(net_hps * long_share)
+
+    has_any = (bal_wei is not None) or bool(rewards) or bool(blocks_view) or (chain_head > 0)
+    if not has_any:
+        err_msg = head_err or txs_err or "chain_fallback_unavailable"
+        CHAIN_FALLBACK_CACHE.update({"at": now, "wallet": wallet, "data": CHAIN_FALLBACK_CACHE["data"], "error": err_msg})
+        return CHAIN_FALLBACK_CACHE["data"], CHAIN_FALLBACK_CACHE["error"]
+
+    total_atv_str = wei_atv(total_received_wei) if payout_count > 0 else ("0" if isinstance(txs_res, dict) else None)
+    if total_atv_str and has_more_txs:
+        total_atv_str = total_atv_str + "+"
+    payout_24h_str = wei_atv(received_24h_wei) if isinstance(txs_res, dict) else None
+
+    pool_view = {
+        "source": "chain",
+        "wallet_balance_atv": wei_atv(bal_wei) if bal_wei is not None else None,
+        "spendable_atv": wei_atv(bal_wei) if bal_wei is not None else None,
+        "reserved_atv": None,
+        "total_atv": total_atv_str,
+        "payout_24h_atv": payout_24h_str,
+        "payout_count": payout_count if isinstance(txs_res, dict) else None,
+        "payout_has_more": has_more_txs,
+        "current_hashrate_hps": None,
+        "average_hashrate_24h_hps": None,
+        "valid_share_count_24h": None,
+        "invalid_share_count_24h": None,
+        "stale_share_count_24h": None,
+        "online_workers": None,
+        "payment_blocked": False,
+        "frozen": False,
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+    }
+
+    network_view = {
+        "source": "chain",
+        "online_miners": None,
+        "online_workers": None,
+        "network_hashrate_hps": net_hps,
+        "pool_share_pct": pool_share_pct,
+        "hashrate_hps": pool_hps,
+        "average_hashrate_24h_hps": pool_avg_hps,
+        "status": "ChainFallback",
+        "height": chain_head or None,
+        "last_block_age_seconds": last_block_age,
+        "active_nodes": None,
+        "total_nodes": None,
+        "fee_percent": None,
+        "scheme": None,
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+    }
+
+    result = {
+        "pool": pool_view,
+        "network": network_view,
+        "blocks": blocks_view,
+        "rewards": rewards,
+    }
+    CHAIN_FALLBACK_CACHE.update({"at": now, "wallet": wallet, "data": result, "error": None})
+    return result, None
 
 
 def load_ledger():
@@ -1077,6 +1389,8 @@ def collect_once():
     backend = eng["backend"]
     host = host_stats()
     gpu = gpu_stats()
+    pool_source = "pool"
+    chain_fb = None
     if mode == "solo":
         pool, pool_error = None, None
         network, network_error = None, None
@@ -1086,7 +1400,19 @@ def collect_once():
         pool, pool_error = fetch_pool()
         network, network_error = fetch_network()
         blocks, blocks_error = fetch_blocks()
-        rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
+        if pool_error or network_error or blocks_error:
+            chain_fb, _fb_err = fetch_pool_chain_fallback()
+        if pool_error and chain_fb:
+            pool_source = "chain"
+            rewards = list(chain_fb.get("rewards") or [])
+        else:
+            rewards = sync_reward_ledger(pool, BLOCK_CACHE.get("raw"))
+        if network_error and chain_fb and chain_fb.get("network"):
+            network = chain_fb["network"]
+            network_error = None
+        if blocks_error and chain_fb and chain_fb.get("blocks") is not None:
+            blocks = chain_fb["blocks"]
+            blocks_error = None
 
     results = [collect_worker(w) for w in workers_cfg]
     primary = results[0]
@@ -1147,8 +1473,11 @@ def collect_once():
         rewards = solo_view["rewards"]
 
     pool_view = None
-    if pool:
+    if pool_source == "chain" and chain_fb and chain_fb.get("pool"):
+        pool_view = dict(chain_fb["pool"])
+    elif pool:
         pool_view = {
+            "source": "pool",
             "spendable_atv": wei_atv(pool.get("spendable_wei")),
             "reserved_atv": wei_atv(pool.get("reserved_wei")),
             "total_atv": wei_atv(pool.get("total_wei")),
@@ -1239,6 +1568,7 @@ def collect_once():
                 "dashboard_repo": DASH_REPO,
                 "pool": pool_view,
                 "pool_error": pool_error,
+                "pool_source": pool_source,
                 "network": network,
                 "network_error": network_error,
                 "blocks": blocks or [],
@@ -1744,6 +2074,7 @@ def apply_settings(
     tmp.replace(target)
     POOL_CACHE["at"] = 0
     SOLO_BAL_CACHE["at"] = 0
+    CHAIN_FALLBACK_CACHE["at"] = 0.0
     if wallet != previous:
         global LEDGER
         LEDGER = {"total_wei": None, "seen": [], "rows": []}

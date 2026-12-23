@@ -2122,7 +2122,7 @@
       </button>
       <div class="versions">
         <p id="minerVer">矿工程序 —</p>
-        <p id="dashVer">仪表盘 0.4.0</p>
+        <p id="dashVer">仪表盘 0.4.1</p>
         <a id="dashRepo" href="https://github.com/gdkiddd/atveno-miner-dashboard" target="_blank" rel="noreferrer">github.com/gdkiddd/atveno-miner-dashboard</a>
       </div>
     </div>
@@ -2546,6 +2546,20 @@ const I18N = {
     fee: "手续费",
     nodes: "节点",
     poolDown: "矿池概况暂时读不到。",
+    poolChainFallback: "矿池接口受限，已自动切换链上数据（不含未打款余额）",
+    poolChainChip: "链上兜底 · 不含未打款余额",
+    walletBalance: "钱包余额",
+    statusChain: "链上数据",
+    chainNetHash: "全网估算算力",
+    chainPoolShare: "矿池出块占比",
+    chainPoolEst: "矿池估算算力",
+    chainPoolLong: "窗口均算力",
+    chainPaidTotal: "链上累计到账",
+    chainPaid24h: "近 24h 到账",
+    chainTxCount: "{n} 笔",
+    chainBlocksTitle: "矿池爆块（链上）",
+    chainLedgerNote: "矿池接口当前受限，以下为链上已实际打款到该钱包的转入记录（不含矿池内尚未打款的余额）。",
+    chainLedgerEmpty: "暂未查到该钱包的链上转入记录。",
     uptime: "已运行",
     spend: "可支付",
     total: "累计入账",
@@ -2748,6 +2762,20 @@ const I18N = {
     fee: "Fee",
     nodes: "Nodes",
     poolDown: "Pool overview is unavailable.",
+    poolChainFallback: "Pool API restricted; using on-chain fallback (excludes unpaid pool balance)",
+    poolChainChip: "On-chain fallback · excludes unpaid balance",
+    walletBalance: "Wallet balance",
+    statusChain: "On-chain",
+    chainNetHash: "Network hashrate",
+    chainPoolShare: "Pool block share",
+    chainPoolEst: "Est. pool hashrate",
+    chainPoolLong: "Window avg rate",
+    chainPaidTotal: "On-chain received",
+    chainPaid24h: "24h received",
+    chainTxCount: "{n} txs",
+    chainBlocksTitle: "Pool blocks (on-chain)",
+    chainLedgerNote: "Pool API is currently restricted. Showing confirmed on-chain payouts received by this wallet (excludes unpaid pool balance).",
+    chainLedgerEmpty: "No incoming on-chain transactions found for this wallet.",
     uptime: "Running",
     spend: "Payable",
     total: "Credited",
@@ -2944,7 +2972,7 @@ function renderOutputErrors(s) {
   const lines = [];
   if (actionError) lines.push(actionError);
   if (s && s.error && isLongError(s.error)) lines.push("[" + t("monitorErr") + "] " + s.error);
-  if (s && s.pool_error && isLongError(s.pool_error)) lines.push("[" + t("poolApi") + "] " + s.pool_error);
+  if (s && s.pool_error && s.pool_source !== "chain" && isLongError(s.pool_error)) lines.push("[" + t("poolApi") + "] " + s.pool_error);
   const hasErr = lines.length > 0;
   $("logError").hidden = !hasErr;
   $("logErrBadge").hidden = !hasErr;
@@ -3186,22 +3214,26 @@ function stamp(iso) {
 function renderLedger() {
   if ($("ledger").hidden || !last) return;
   const isSolo = last.mining_mode === "solo";
-  $("ledgerTitle").textContent = isSolo ? t("soloTotal") : t("total");
-  $("ledgerNote").textContent = isSolo ? t("soloLedgerNote") : t("ledgerNote");
+  const isChain = !isSolo && last.pool_source === "chain";
+  $("ledgerTitle").textContent = isSolo ? t("soloTotal") : (isChain ? t("chainPaidTotal") : t("total"));
+  $("ledgerNote").textContent = isSolo ? t("soloLedgerNote") : (isChain ? t("chainLedgerNote") : t("ledgerNote"));
   $("ledgerClose").textContent = t("close");
   $("colTime").textContent = t("colTime");
   $("colHeight").textContent = t("colHeight");
   $("colAmount").textContent = t("colAmount");
   const list = last.rewards || [];
   if (!list.length) {
-    $("ledgerBody").innerHTML = '<tr><td class="empty" colspan="3">' + esc(isSolo ? t("soloLedgerEmpty") : t("ledgerEmpty")) + "</td></tr>";
+    $("ledgerBody").innerHTML = '<tr><td class="empty" colspan="3">' + esc(isSolo ? t("soloLedgerEmpty") : (isChain ? t("chainLedgerEmpty") : t("ledgerEmpty"))) + "</td></tr>";
     return;
   }
   $("ledgerBody").innerHTML = list.map((row) => {
     const heights = (row.heights || []).filter((height) => height != null);
     const amount = row.amount_atv == null ? "—" : row.amount_atv + " ATV";
     let height = '<span class="miss">' + esc(t("unattributed")) + "</span>";
-    if (heights.length) {
+    if (row.tx_hash) {
+      const label = heights.length ? ("#" + heights[0]) : (String(row.tx_hash).slice(0, 10) + "…");
+      height = '<a href="https://scan.atveno.ai/tx/' + esc(row.tx_hash) + '" target="_blank" rel="noreferrer">' + esc(label) + "</a>";
+    } else if (heights.length) {
       height = heights.map((item) => '<a href="https://scan.atveno.ai/block/' + esc(item) + '" target="_blank" rel="noreferrer">#' + esc(item) + "</a>").join(" ");
     }
     return "<tr><td>" + esc(stamp(row.credited_at || row.found_at)) + "</td><td>" + height + "</td><td class=\"amt\">" + esc(amount) + "</td></tr>";
@@ -3363,13 +3395,14 @@ function renderPool(s) {
     $("poolMeta").innerHTML = chips.join("");
     return;
   }
-  $("labPool").textContent = t("poolTitle");
-  $("labMiners").textContent = t("miners");
-  $("labWorkers").textContent = t("workers");
-  $("labPoolRate").textContent = t("poolRate");
-  $("labPoolAvg").textContent = t("poolAvg");
-  $("labPoolStatus").textContent = t("poolStatus");
   const net = s.network;
+  const isChainNet = !!(net && net.source === "chain");
+  $("labPool").textContent = t("poolTitle");
+  $("labMiners").textContent = isChainNet ? t("chainNetHash") : t("miners");
+  $("labWorkers").textContent = isChainNet ? t("chainPoolShare") : t("workers");
+  $("labPoolRate").textContent = isChainNet ? t("chainPoolEst") : t("poolRate");
+  $("labPoolAvg").textContent = isChainNet ? t("chainPoolLong") : t("poolAvg");
+  $("labPoolStatus").textContent = t("poolStatus");
   const blank = () => {
     $("poolMiners").textContent = "—";
     $("poolWorkers").textContent = "—";
@@ -3383,16 +3416,22 @@ function renderPool(s) {
     blank();
     return;
   }
-  $("poolMiners").textContent = net.online_miners == null ? "—" : String(net.online_miners);
-  $("poolWorkers").textContent = net.online_workers == null ? "—" : String(net.online_workers);
+  if (isChainNet) {
+    const netRate = fmtHps(net.network_hashrate_hps);
+    $("poolMiners").textContent = net.network_hashrate_hps == null ? "—" : netRate.num + " " + netRate.unit;
+    $("poolWorkers").textContent = net.pool_share_pct == null ? "—" : net.pool_share_pct + "%";
+  } else {
+    $("poolMiners").textContent = net.online_miners == null ? "—" : String(net.online_miners);
+    $("poolWorkers").textContent = net.online_workers == null ? "—" : String(net.online_workers);
+  }
   const rate = fmtHps(net.hashrate_hps);
   $("poolRate").textContent = net.hashrate_hps == null ? "—" : rate.num + " " + rate.unit;
   const avg = fmtHps(net.average_hashrate_24h_hps);
   $("poolAvg").textContent = net.average_hashrate_24h_hps == null ? "—" : avg.num + " " + avg.unit;
   const status = net.status || "";
-  const known = { Healthy: "statusOk", Degraded: "statusDegraded", Down: "statusDown" };
+  const known = { Healthy: "statusOk", Degraded: "statusDegraded", Down: "statusDown", ChainFallback: "statusChain" };
   $("poolStatus").textContent = known[status] ? t(known[status]) : (status || "—");
-  $("poolStatus").className = status === "Healthy" ? "ok" : (status ? "bad" : "");
+  $("poolStatus").className = (status === "Healthy" || status === "ChainFallback") ? "ok" : (status ? "bad" : "");
   const chips = [];
   if (net.height != null) chips.push('<span class="pool-chip">' + ICONS.hash + "<span>" + esc(t("height") + " #" + net.height) + "</span></span>");
   const ago = ageText(net.last_block_age_seconds);
@@ -3400,6 +3439,7 @@ function renderPool(s) {
   if (net.fee_percent != null) chips.push('<span class="pool-chip">' + ICONS.percent + "<span>" + esc(t("fee") + " " + net.fee_percent + "%") + "</span></span>");
   if (net.scheme) chips.push('<span class="pool-chip"><span>' + esc(net.scheme) + "</span></span>");
   if (net.active_nodes != null) chips.push('<span class="pool-chip">' + ICONS.nodes + "<span>" + esc(t("nodes") + " " + net.active_nodes + "/" + (net.total_nodes == null ? net.active_nodes : net.total_nodes)) + "</span></span>");
+  if (isChainNet) chips.push('<span class="pool-chip">' + ICONS.warn + "<span>" + esc(t("poolChainChip")) + "</span></span>");
   $("poolMeta").innerHTML = chips.join("");
 }
 
@@ -3461,6 +3501,17 @@ function render(s) {
     $("creditUnit").hidden = solo.total_atv == null;
     $("shares24").textContent = solo.blocks_total == null ? "—" : (solo.blocks_total + (solo.blocks_24h ? " (24h: " + solo.blocks_24h + ")" : ""));
     $("paynote").textContent = "";
+  } else if (pool.source === "chain") {
+    $("labSpend").textContent = t("walletBalance");
+    $("labTotal").textContent = t("chainPaidTotal");
+    $("labShares").textContent = t("chainPaid24h");
+    $("labBlocks").textContent = t("chainBlocksTitle");
+    $("spend").textContent = pool.spendable_atv == null ? "—" : pool.spendable_atv + " ATV";
+    $("creditNum").textContent = pool.total_atv == null ? "—" : pool.total_atv;
+    $("creditUnit").hidden = pool.total_atv == null;
+    const cntNote = pool.payout_count != null ? " (" + t("chainTxCount").replace("{n}", String(pool.payout_count)) + ")" : "";
+    $("shares24").textContent = pool.payout_24h_atv == null ? "—" : pool.payout_24h_atv + " ATV" + cntNote;
+    $("paynote").textContent = "";
   } else {
     $("labSpend").textContent = t("spend");
     $("labTotal").textContent = t("total");
@@ -3511,7 +3562,9 @@ function render(s) {
     const errText = say(s.error) === s.error ? s.error : say(s.error);
     rows.push('<div class="meta-row err">' + ICONS.warn + "<span>" + esc(isLongError(s.error) ? t("monitorErr") + "，" + t("seeOutput") : errText) + "</span></div>");
   }
-  if (s.pool_error) {
+  if (s.pool_source === "chain") {
+    rows.push('<div class="meta-row">' + ICONS.warn + "<span>" + esc(t("poolChainFallback")) + "</span></div>");
+  } else if (s.pool_error) {
     rows.push('<div class="meta-row err">' + ICONS.warn + "<span>" + esc(isLongError(s.pool_error) ? t("poolApi") + "，" + t("seeOutput") : t("poolApi") + "：" + s.pool_error) + "</span></div>");
   }
   rows.push('<div class="meta-row">' + ICONS.sync + "<span>" + esc(t("synced")) + " " + esc(s.updated_at || "—") + "</span></div>");

@@ -10,3 +10,4 @@ engines/
 .venv/
 dashboard.log
 config.json.tmp
+/video
